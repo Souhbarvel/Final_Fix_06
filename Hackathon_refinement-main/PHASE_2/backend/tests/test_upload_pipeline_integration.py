@@ -54,6 +54,25 @@ def test_session_snapshot_exposes_blocker_metrics():
     assert blocker_metrics["current_sprint_active_blocker_count"] >= 0
 
 
+def test_session_snapshot_exposes_urgency_window():
+    client = _client()
+    session_id = _upload_workbook(client)
+
+    response = client.get(f"/api/session-snapshot?session_id={session_id}")
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    urgency_window = payload["data"]["emios_strip"].get("urgency_window")
+
+    assert urgency_window is not None
+    assert urgency_window in {
+        "Overdue — resolve immediately",
+        "This sprint",
+        "Next sprint",
+        "No immediate decision needed",
+    }
+
+
 def test_sprint_health_works_after_normal_upload():
     client = _client()
     session_id = _upload_workbook(client)

@@ -53,7 +53,7 @@ function RecoveryPlanCard({ plan, isRecommended, onExpand }) {
             Strategy goal
           </div>
           <div style={{ fontSize: 13, fontWeight: 800, marginTop: 3 }}>
-            {displayData.strategicGoal || plan.archetype}
+            {displayData.strategicGoal || label}
           </div>
           <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, maxWidth: 500 }}>
             {displayData.expectedOutcome || description}

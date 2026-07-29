@@ -415,9 +415,8 @@ def _recommendation_to_summary(
         simulation_evidence=simulation_evidence,
         validation=validation_response,
         counterfactual_statement=(
-            f"Without this action, on-time probability stays at "
-            f"{round(baseline_prob * 100, 1)}% and the project remains "
-            f"{round(baseline_delay, 1)} day(s) behind schedule."
+            f"Without this action: {round(baseline_prob * 100, 1)}% on-time probability, "
+            f"{round(baseline_delay, 1)} day(s) of expected delay."
         ),
         pm_intelligence=serialize_pm_intelligence(rec),
     )

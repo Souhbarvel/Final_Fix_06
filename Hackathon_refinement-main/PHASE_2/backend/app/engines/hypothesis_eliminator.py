@@ -61,48 +61,48 @@ class HypothesisEliminator:
         if cat == BLOCKER:
             blockers = cc.open_blockers(state)
             if not blockers:
-                return "Eliminated: no open blockers remain."
+                return "no open blockers remain."
             if all(cc.blocker_delay_days(b) < 2.0 for b in blockers):
-                return "Eliminated: all open blockers have <2 estimated delay-days."
+                return "all open blockers have <2 estimated delay-days."
             if not any(cc.blocker_hits_critical_path(b, cp_ids) for b in blockers):
-                return "Eliminated: no open blocker falls on the critical path."
+                return "no open blocker falls on the critical path."
             return None
 
         if cat == VELOCITY:
             trend = cc.velocity_trend_pct(metrics)
             if trend > 0:
-                return f"Eliminated: velocity trend is improving ({trend:+.0f}%)."
+                return f"velocity trend is improving ({trend:+.0f}%)."
             if velocity_artifact_suppressed:
-                return "Eliminated: velocity drop was a validated capacity-reduction artifact (PTO)."
+                return "velocity drop was a validated capacity-reduction artifact (PTO)."
             return None
 
         if cat == SCOPE:
             if cc.scope_growth_percent(forecast) < 5.0:
-                return "Eliminated: scope growth <5% of baseline."
+                return "scope growth <5% of baseline."
             return None
 
         if cat == CAPACITY:
             if not cc.overloaded_resource_ids(metrics, threshold=cc.OVERLOAD_THRESHOLD):
-                return f"Eliminated: no resource exceeds load ratio {cc.OVERLOAD_THRESHOLD}."
+                return f"no resource exceeds load ratio {cc.OVERLOAD_THRESHOLD}."
             return None
 
         if cat == DEPENDENCY:
             if not cc.critical_path_blocked_dependencies(state, cp_ids, sprint_days):
-                return "Eliminated: no critical-path items have blocked/long-lead dependencies."
+                return "no critical-path items have blocked/long-lead dependencies."
             return None
 
         if cat == QUALITY:
             rework = cc.rework_rate(metrics)
             reopened = cc.reopened_count(metrics)
             if rework < 0.05 and reopened < 2:
-                return (f"Eliminated: rework rate {rework:.0%} and {reopened} reopened items "
+                return (f"rework rate {rework:.0%} and {reopened} reopened items "
                         "are below meaningful thresholds.")
             return None
 
         if cat == NULL:
             otp = cc.on_time_probability(monte_carlo)
             if otp is not None and otp < 0.30:
-                return f"Eliminated: on-time probability {otp:.0%} shows the project is clearly at risk."
+                return f"on-time probability {otp:.0%} shows the project is clearly at risk."
             return None
 
         return None

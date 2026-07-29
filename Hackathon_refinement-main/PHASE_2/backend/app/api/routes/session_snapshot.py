@@ -7,6 +7,7 @@ single call, so the Dashboard Overview tab doesn't need 4-5 separate requests.
 GET /api/session-snapshot?session_id=<id>
 """
 import logging
+from datetime import datetime, timezone
 from dataclasses import asdict
 from fastapi import APIRouter, HTTPException, Query
 from typing import Any, Dict, Optional
@@ -36,6 +37,48 @@ def _iso(dt) -> Optional[str]:
         return dt.isoformat()
     except Exception:
         return str(dt)
+
+
+def _derive_urgency_window(state: Any) -> Optional[str]:
+    """Infer a decision urgency from the oldest blocker age relative to sprint length."""
+    if state is None:
+        return None
+
+    sprint_days = _safe_val(state, "project_info", "sprint_duration_days") or 14
+    blockers = getattr(state, "blockers", None) or []
+    if not blockers:
+        return "No immediate decision needed"
+
+    oldest_raised = None
+    for blocker in blockers:
+        raised = getattr(blocker, "raised_date", None)
+        if raised is None:
+            continue
+        if oldest_raised is None or raised < oldest_raised:
+            oldest_raised = raised
+
+    if oldest_raised is None:
+        return "No immediate decision needed"
+
+    if isinstance(oldest_raised, str):
+        try:
+            oldest_raised = datetime.fromisoformat(oldest_raised)
+        except Exception:
+            return "No immediate decision needed"
+
+    if getattr(oldest_raised, "tzinfo", None) is None:
+        oldest_raised = oldest_raised.replace(tzinfo=timezone.utc)
+
+    try:
+        age_days = (datetime.now(oldest_raised.tzinfo) - oldest_raised).days
+    except Exception:
+        age_days = 0
+
+    if age_days >= sprint_days:
+        return "Overdue — resolve immediately"
+    if age_days >= sprint_days * 0.5:
+        return "This sprint"
+    return "Next sprint"
 
 
 @router.get("/session-snapshot")
@@ -132,6 +175,7 @@ def get_session_snapshot(session_id: str = Query(...)):
             _safe_val(diagnosis, "actionable_root_cause")
             or _safe_val(diagnosis, "root_cause")
         )
+        emios_strip["urgency_window"] = _derive_urgency_window(session.project_state)
         # diagnosis.root_cause is a 2-sentence narrative, e.g.
         # "Resource over-allocation (...) is the root cause. Rebalance load or add capacity."
         # The 2nd sentence is an action recommendation that can differ from (and visually

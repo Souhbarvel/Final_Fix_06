@@ -32,7 +32,7 @@ function PlanDetailView({ plan, session, onBack }) {
         </button>
         <div>
           <h2 className="text-2xl font-bold text-white">
-            {plan.label} Plan: {plan.archetype}
+            {plan.label} Plan: {({ SAFE: 'Safe', AGGRESSIVE: 'Aggressive', MINIMAL_DISRUPTION: 'Minimal Disruption' })[plan.archetype] || plan.archetype}
           </h2>
           <p className="mt-1 text-sm text-slate-400">Recovery strategy and detailed breakdown</p>
         </div>
@@ -43,9 +43,9 @@ function PlanDetailView({ plan, session, onBack }) {
           <div style={{ color: 'var(--orange)', fontSize: 8, fontWeight: 800, letterSpacing: '.18em', textTransform: 'uppercase' }}>Why this strategy</div>
           <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>{displayData.strategicGoal || plan.archetype}</div>
           <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, maxWidth: 600 }}>{displayData.expectedOutcome || explanation.narrative_summary || 'No explanation available.'}</div>
-          {explanation.why_selected && explanation.why_selected.length > 0 && (
+          {explanation.why_recommended && explanation.why_recommended.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-              {explanation.why_selected.map((reason, idx) => (
+              {explanation.why_recommended.map((reason, idx) => (
                 <span key={`${reason}-${idx}`} style={{ border: '1px solid var(--line2)', borderRadius: 4, padding: '4px 8px', fontSize: 9 }}>{reason}</span>
               ))}
             </div>
@@ -129,8 +129,8 @@ function PlanDetailView({ plan, session, onBack }) {
               <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.08em' }}>Implementation cost</div>
               <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ border: '1px solid var(--line2)', borderRadius: 5, padding: '7px 8px' }}>
-                  <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase' }}>Capacity</div>
-                  <div style={{ fontSize: 12, fontWeight: 800, marginTop: 2 }}>{(plan.actions || []).reduce((sum, action) => sum + (Number(action.estimated_hours) || 0), 0)}h</div>
+                  <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase' }}>Actions</div>
+                  <div style={{ fontSize: 12, fontWeight: 800, marginTop: 2 }}>{(plan.actions || []).length}</div>
                 </div>
                 <div style={{ border: '1px solid var(--line2)', borderRadius: 5, padding: '7px 8px' }}>
                   <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase' }}>Teams affected</div>
@@ -155,9 +155,9 @@ function PlanDetailView({ plan, session, onBack }) {
             {(plan.actions || []).map((action, idx) => (
               <React.Fragment key={`${action.title}-${idx}`}>
                 <div style={{ border: '1px solid var(--line2)', padding: '7px 8px', fontSize: 9, color: 'var(--text)' }}>{action.title || 'Untitled action'}</div>
-                <div style={{ border: '1px solid var(--line2)', padding: '7px 8px', fontSize: 9, color: 'var(--muted)' }}>{action.assigned_resource || action.assignedResource || action.owner || action.assigned_to || action.action_type || '—'}</div>
+                <div style={{ border: '1px solid var(--line2)', padding: '7px 8px', fontSize: 9, color: 'var(--muted)' }}>{action.owner || 'Unassigned'}</div>
                 <div style={{ border: '1px solid var(--line2)', padding: '7px 8px', fontSize: 9, color: 'var(--muted)' }}>{action.urgency || '—'}</div>
-                <div style={{ border: '1px solid var(--line2)', padding: '7px 8px', fontSize: 9, fontWeight: 800, color: action.confidence === 'HIGH' ? 'var(--teal)' : 'var(--yellow)' }}>{action.confidence || '—'}</div>
+                <div style={{ border: '1px solid var(--line2)', padding: '7px 8px', fontSize: 9, fontWeight: 800, color: action.confidence === 'HIGH' ? 'var(--teal)' : action.confidence === 'LOW' ? 'var(--pink)' : 'var(--yellow)' }}>{action.confidence || '—'}</div>
               </React.Fragment>
             ))}
           </div>

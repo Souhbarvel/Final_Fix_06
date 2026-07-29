@@ -317,6 +317,20 @@ def _recovery_plan_to_response(plan) -> RecoveryPlanResponse:
 
 def _recommendation_to_api(rec) -> RecommendationInPlanResponse:
     """Convert Recommendation to simplified API format for plan view."""
+    urgency_val = getattr(rec, "urgency", None)
+    urgency_str = urgency_val.value if hasattr(urgency_val, "value") else str(urgency_val) if urgency_val else None
+    owner_str = "Unassigned"
+    if rec.affected_resource_ids:
+        rid = rec.affected_resource_ids[0]
+        # project_state is not available here — resolve from the rec's title metadata
+        # which already contains the resolved name in parentheses e.g. "(Owner: Ravi Chandran)"
+        import re
+        m = re.search(r'\(Owner:\s*([^)]+)\)', rec.title or '')
+        if m:
+            owner_str = m.group(1).strip()
+        else:
+            # Fall back to humanising the resource_id slug
+            owner_str = rid.replace('_', ' ').title()
     return RecommendationInPlanResponse(
         recommendation_id=rec.recommendation_id,
         action_type=rec.action_type.value,
@@ -328,6 +342,8 @@ def _recommendation_to_api(rec) -> RecommendationInPlanResponse:
         affected_item_ids=rec.affected_item_ids,
         affected_resource_ids=rec.affected_resource_ids,
         pm_intelligence=serialize_pm_intelligence(rec),
+        urgency=urgency_str,
+        owner=owner_str,
     )
 
 
@@ -336,10 +352,13 @@ def _score_to_response(score) -> RecoveryPlanScoreResponse:
     return RecoveryPlanScoreResponse(
         deadline_probability=round(score.deadline_probability, 4),
         expected_delay_days=round(score.expected_delay_days, 2),
-        overall_risk_score=round(score.overall_risk_score),  # integer 0-100 for clean display
+        overall_risk_score=round(score.overall_risk_score),
         actions_required=score.actions_required,
         execution_complexity=score.execution_complexity,
         composite_score=round(score.composite_score, 4),
+        baseline_delay_days=round(score.baseline_delay_days, 2),
+        baseline_deadline_probability=round(score.baseline_deadline_probability, 4),
+        baseline_risk_score=round(score.baseline_risk_score),
     )
 
 

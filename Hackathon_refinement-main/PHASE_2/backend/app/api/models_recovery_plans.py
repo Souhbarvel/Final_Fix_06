@@ -22,6 +22,9 @@ class RecoveryPlanScoreResponse(BaseModel):
     actions_required: int = Field(..., description="Number of actions in the plan")
     execution_complexity: str = Field(..., description="Complexity level: Low, Medium, or High")
     composite_score: float = Field(..., description="Weighted composite score (0.0-1.0)")
+    baseline_delay_days: float = Field(0.0, description="Expected delay before this plan's actions, in days")
+    baseline_deadline_probability: float = Field(0.0, description="Deadline probability before this plan's actions")
+    baseline_risk_score: float = Field(0.0, description="Overall risk score before this plan's actions")
 
 
 class TradeOffResponse(BaseModel):
@@ -51,6 +54,8 @@ class RecommendationInPlanResponse(BaseModel):
     priority_score: float = Field(..., description="Priority score (0.0-1.0)")
     confidence: str = Field(..., description="Confidence level: HIGH, MEDIUM, LOW")
     estimated_delay_reduction_days: float = Field(..., description="Expected delay reduction in days")
+    urgency: Optional[str] = Field(None, description="Execution timing: TODAY, THIS_SPRINT, NEXT_SPRINT, or LATER")
+    owner: Optional[str] = Field(None, description="Display name of the primary responsible resource, or 'Unassigned'")
     affected_item_ids: List[str] = Field(default_factory=list, description="Work items affected")
     affected_resource_ids: List[str] = Field(default_factory=list, description="Resources affected")
     pm_intelligence: Optional[PMIntelligenceResponse] = Field(

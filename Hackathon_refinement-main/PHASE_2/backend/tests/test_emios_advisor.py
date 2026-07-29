@@ -95,10 +95,12 @@ def test_fallback_mentions_recovery_state():
     assert "CRITICAL" in out.confidence_statement
 
 
-def test_fallback_explains_what_was_ruled_out():
+def test_fallback_describes_dismissed_hypothesis_without_internal_labels():
     out = render_fallback(_full_input())
-    assert "ruled out" in out.reasoning_explanation.lower()
-    assert "Capacity shortfall" in out.reasoning_explanation
+    assert "we also checked whether" in out.reasoning_explanation.lower()
+    assert "capacity shortfall" in out.reasoning_explanation.lower()
+    assert "ruled out because" not in out.reasoning_explanation.lower()
+    assert "eliminated:" not in out.reasoning_explanation.lower()
 
 
 def test_fallback_handles_no_eliminated_hypothesis_gracefully():
@@ -239,7 +241,7 @@ def test_build_emios_advisor_input_full_projection():
     assert inp.diagnosis_summary.root_cause == "Supplier delay on critical dependency"
     assert inp.diagnosis_summary.confidence_pct == 72
     assert len(inp.diagnosis_summary.causal_chain) == 4  # truncated to max 4
-    assert "Capacity shortfall" in inp.diagnosis_summary.top_eliminated_hypothesis
+    assert "capacity shortfall" in inp.diagnosis_summary.top_eliminated_hypothesis.lower()
 
     assert inp.impact_summary.dominant_dimension == "SCHEDULE"
     assert inp.impact_summary.dominant_magnitude == 7.5
@@ -289,5 +291,6 @@ def test_build_emios_advisor_input_top_eliminated_hypothesis_prefers_highest_pri
     result.hypotheses = result.hypotheses + [low_prior_rejected]
 
     inp = build_emios_advisor_input(result)
-    assert "Capacity shortfall" in inp.diagnosis_summary.top_eliminated_hypothesis
-    assert "Minor scope creep" not in inp.diagnosis_summary.top_eliminated_hypothesis
+    assert "capacity shortfall" in inp.diagnosis_summary.top_eliminated_hypothesis.lower()
+    assert "minor scope creep" not in inp.diagnosis_summary.top_eliminated_hypothesis.lower()
+    assert "ruled out because" not in inp.diagnosis_summary.top_eliminated_hypothesis.lower()

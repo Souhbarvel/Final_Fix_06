@@ -108,6 +108,7 @@ class RecoveryPlanScorer:
             _baseline = getattr(scenario_result, "baseline_metrics", None)
             baseline_probability = getattr(_baseline, "on_time_probability", deadline_probability) if _baseline else deadline_probability
             baseline_delay_days = getattr(_baseline, "expected_delay_days", expected_delay_days) if _baseline else expected_delay_days
+            baseline_risk_score = getattr(_baseline, "overall_risk_score", risk_score) if _baseline else risk_score
         else:
             deadline_probability = scenario_result.monte_carlo_comparison.simulated_on_time_probability
             expected_delay_days = scenario_result.forecast_comparison.simulated_delay_days
@@ -117,6 +118,9 @@ class RecoveryPlanScorer:
             )
             baseline_delay_days = getattr(
                 scenario_result.forecast_comparison, "baseline_delay_days", expected_delay_days
+            )
+            baseline_risk_score = getattr(
+                scenario_result.risk_comparison, "baseline_risk_score", risk_score
             )
 
         # Derive execution complexity from number of actions and action types
@@ -176,6 +180,7 @@ class RecoveryPlanScorer:
             composite_score=composite_score,
             baseline_delay_days=baseline_delay_days,
             baseline_deadline_probability=baseline_probability,
+            baseline_risk_score=baseline_risk_score,
             meaningful_improvement=meaningful_improvement,
         )
 

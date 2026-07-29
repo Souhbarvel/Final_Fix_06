@@ -1,18 +1,21 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../../api/client'
 import { getRecommendationDisplayMetrics } from './normalizers'
+import PMIntelligencePanel from './PMIntelligencePanel'
 
 function IntentBadge({ intent }) {
   const map = {
     RECOVER: { color: 'var(--red)', bg: 'color-mix(in srgb, var(--red) 16%, transparent)' },
     PROTECT: { color: 'var(--teal)', bg: 'color-mix(in srgb, var(--teal) 16%, transparent)' },
-    PREPARE: { color: 'var(--purple)', bg: 'color-mix(in srgb, var(--purple) 16%, transparent)' },
-    STABILIZE: { color: 'var(--yellow)', bg: 'color-mix(in srgb, var(--yellow) 16%, transparent)' },
+    PREVENT: { color: 'var(--yellow)', bg: 'color-mix(in srgb, var(--yellow) 16%, transparent)' },
+    IMPROVE: { color: 'var(--purple)', bg: 'color-mix(in srgb, var(--purple) 16%, transparent)' },
+    GOVERN: { color: 'var(--teal)', bg: 'color-mix(in srgb, var(--teal) 12%, transparent)' },
+    PREPARE: { color: 'var(--muted)', bg: 'color-mix(in srgb, var(--muted) 16%, transparent)' },
   }
   const style = map[intent] || map.PROTECT
   return (
     <span style={{ borderRadius: 3, padding: '3px 5px', fontSize: 8, fontWeight: 800, textTransform: 'uppercase', color: style.color, background: style.bg, display: 'inline-block' }}>
-      {intent || 'PROTECT'}
+      {intent || '—'}
     </span>
   )
 }
@@ -32,12 +35,30 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
     TODAY: 'Act today',
     THIS_SPRINT: 'This sprint',
     NEXT_SPRINT: 'Before planning',
+    LATER: 'No immediate deadline',
   }[rec?.urgency] || 'This sprint'
 
-  const tradeOff = rec?.trade_offs?.[0] || rec?.tradeoffs?.[0] || rec?.validation?.tradeoffs?.[0] || 'No major trade-off noted.'
-  const title = rec?.title || rec?.recommendation_title || 'Recommendation'
+  const tradeOffsList = (
+    rec?.pm_intelligence?.impact_profile?.explanation?.trade_offs ||
+    rec?.pm_intelligence?.explanation?.trade_offs ||
+    (rec?.validation?.trade_offs || []).map((t) => t.description)
+  ).filter(Boolean)
+  const tradeOff = tradeOffsList[0] || 'No major trade-off noted.'
+  const title = rec?.action || rec?.action_summary || rec?.title || 'Recommendation'
   const delayGain = metrics.expectedDelayGainDays ?? rec?.expected_delay_gain_days ?? rec?.delay_gain_days ?? 0
-  const benefitLine = `${delayGain} days saved`
+  const riskDrop = (metrics.baselineRiskScore ?? 0) - (metrics.afterRiskScore ?? 0)
+  const probGainPct = Math.round(((metrics.afterDeadlineProbability ?? 0) - (metrics.baselineDeadlineProbability ?? 0)) * 100)
+  const benefitLine =
+    delayGain < -0.05
+      ? `Adds ${Math.abs(delayGain)}d to schedule (scope correction — improves forecast accuracy)`
+      : delayGain > 0.05
+        ? `${delayGain}d schedule recovery`
+        : riskDrop > 3
+          ? `Risk score −${Math.round(riskDrop)} pts`
+          : probGainPct > 0
+            ? `+${probGainPct}pp delivery confidence`
+            : rec?.pm_intelligence?.impact_profile?.explanation?.primary_objective
+              || 'Improves project health'
 
   return (
     <div style={{ border: `1px solid ${expanded ? 'var(--teal)' : 'var(--line)'}`, borderRadius: 7, background: expanded ? 'oklch(21% .05 255)' : 'var(--panel)', padding: '9px 10px', marginBottom: 7 }}>
@@ -45,7 +66,7 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'start' }}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <IntentBadge intent={rec?.intent} />
+              <IntentBadge intent={(rec?.pm_intelligence?.impact_profile?.decision_context?.intent || '').toUpperCase() || undefined} />
               <div style={{ fontSize: 12, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
             </div>
             <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 3 }}>Primary benefit: {benefitLine}</div>
@@ -59,6 +80,11 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
 
       {expanded && (
         <div style={{ marginTop: 8, borderTop: '1px solid var(--line2)', paddingTop: 8 }}>
+          {rec?.pm_intelligence && (
+            <div style={{ marginBottom: 10 }}>
+              <PMIntelligencePanel pmIntelligence={rec.pm_intelligence} variant="full" />
+            </div>
+          )}
           <div style={{ marginBottom: 8 }}>
             <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: 6 }}>Current → expected project state</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
@@ -70,7 +96,7 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
               <div style={{ border: '1px solid var(--line2)', borderRadius: 5, padding: '7px 8px' }}>
                 <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase' }}>Expected delay</div>
                 <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 2 }}>{metrics.baselineDelayDays != null ? `${metrics.baselineDelayDays}d` : '—'}</div>
-                <div style={{ fontSize: 12, color: 'var(--teal)', fontWeight: 800, marginTop: 2 }}>→ {metrics.expectedDelayGainDays != null ? `${metrics.expectedDelayGainDays}d` : '—'}</div>
+                <div style={{ fontSize: 12, color: 'var(--teal)', fontWeight: 800, marginTop: 2 }}>→ {metrics.afterDelayDays != null ? `${metrics.afterDelayDays}d` : '—'}</div>
               </div>
               <div style={{ border: '1px solid var(--line2)', borderRadius: 5, padding: '7px 8px' }}>
                 <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase' }}>Risk score</div>
@@ -81,12 +107,12 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
           </div>
 
           <div style={{ marginBottom: 8 }}>
-            <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: 6 }}>Where the delay saving comes from</div>
+            <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: 6 }}>{metrics.delayAttributionIsPercent ? 'Impact by dimension' : 'Where the delay saving comes from'}</div>
             <div style={{ display: 'flex', gap: 0, border: '1px solid var(--line2)', borderRadius: 5, overflow: 'hidden' }}>
               {(metrics.delayAttributionSegments || [{ source: 'Direct impact', days: rec?.expected_delay_gain_days ?? 0 }]).map((segment, index) => (
                 <div key={`${segment.source}-${index}`} style={{ flex: 1, padding: '8px 9px', borderRight: index < (metrics.delayAttributionSegments?.length || 1) - 1 ? '1px solid var(--line2)' : 'none', background: 'rgba(255,255,255,.02)' }}>
                   <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase' }}>{segment.source}</div>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--teal)', marginTop: 2, fontFamily: 'DM Mono, monospace' }}>{segment.days ?? 0}d</div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--teal)', marginTop: 2, fontFamily: 'DM Mono, monospace' }}>{segment.days ?? 0}{metrics.delayAttributionIsPercent ? '%' : 'd'}</div>
                 </div>
               ))}
             </div>
@@ -94,10 +120,9 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
 
           <div style={{ marginBottom: 8 }}>
             <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: 6 }}>Implementation cost</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-              <MetricTile label="Capacity hours" value={rec?.estimated_hours ?? rec?.actions?.reduce((sum, action) => sum + (action?.hours || 0), 0) ?? '—'} mono />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
               <MetricTile label="Urgency" value={urgencyLabel} />
-              <MetricTile label="Effort" value={rec?.effort_level || 'Medium'} />
+              <MetricTile label="Effort" value={rec?.implementation_effort || '—'} />
             </div>
           </div>
 
@@ -112,31 +137,33 @@ function RecCard({ rec, expanded, onToggle, onBuildPlan, baselineContext }) {
             </div>
           )}
 
-          <div style={{ marginBottom: 8, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+          <div style={{ marginBottom: 8 }}>
             <div style={{ border: '1px solid var(--line2)', borderRadius: 5, padding: '7px 8px' }}>
-              <div style={{ fontSize: 8, color: 'var(--yellow)', textTransform: 'uppercase', letterSpacing: '.08em' }}>Trade-offs</div>
-              <ul style={{ paddingLeft: 14, margin: '4px 0 0', color: 'var(--muted)', fontSize: 9 }}>
-                {(rec?.trade_offs || rec?.tradeoffs || []).map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
-              </ul>
-            </div>
-            <div style={{ border: '1px solid var(--line2)', borderRadius: 5, padding: '7px 8px' }}>
-              <div style={{ fontSize: 8, color: 'var(--pink)', textTransform: 'uppercase', letterSpacing: '.08em' }}>Counterfactual</div>
+              <div style={{ fontSize: 8, color: 'var(--pink)', textTransform: 'uppercase', letterSpacing: '.08em' }}>If nothing is done</div>
               <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 4 }}>{metrics.counterfactualStatement || 'No counterfactual provided.'}</div>
             </div>
           </div>
 
-          {rec?.validation?.why_selected?.length > 0 && (
-            <div style={{ marginBottom: 8 }}>
-              <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: 6 }}>AI assumptions</div>
+          <div style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 8, color: 'var(--quiet)', textTransform: 'uppercase', letterSpacing: '.12em', marginBottom: 6 }}>Why this was selected</div>
+            {rec?.validation?.why_selected?.length > 0 ? (
               <ul style={{ paddingLeft: 14, margin: 0 }}>
                 {rec.validation.why_selected.map((item, index) => <li key={`${item}-${index}`} style={{ fontSize: 9, color: 'var(--muted)', marginBottom: 3 }}>{item}</li>)}
               </ul>
+            ) : (
+              <div style={{ fontSize: 9, color: 'var(--muted)' }}>Selection rationale not available for this item.</div>
+            )}
+          </div>
+
+          {(delayGain > 0.05 || (metrics.afterRiskScore != null && metrics.afterRiskScore < (metrics.baselineRiskScore ?? 999))) ? (
+            <button onClick={onBuildPlan} style={{ width: '100%', border: 'none', background: 'var(--teal)', color: 'var(--bg)', borderRadius: 4, padding: '8px 10px', fontWeight: 800, cursor: 'pointer', fontSize: 10 }}>
+              Build recovery plan for this recommendation ↗
+            </button>
+          ) : (
+            <div style={{ fontSize: 9, color: 'var(--muted)', textAlign: 'center', paddingTop: 6, borderTop: '1px solid var(--line2)' }}>
+              This action improves forecast accuracy or resilience — implement directly without a recovery plan.
             </div>
           )}
-
-          <button onClick={onBuildPlan} style={{ width: '100%', border: 'none', background: 'var(--teal)', color: 'var(--bg)', borderRadius: 4, padding: '8px 10px', fontWeight: 800, cursor: 'pointer', fontSize: 10 }}>
-            Build recovery plan for this recommendation ↗
-          </button>
         </div>
       )}
     </div>
@@ -196,8 +223,9 @@ export default function RecommendationsPage({ session, onNavigate }) {
 
   const totalDelayAtRisk = recs.reduce((sum, rec) => sum + (getRecommendationDisplayMetrics(rec).expectedDelayGainDays ?? 0), 0)
   const highestConfidence = recs.reduce((best, rec) => {
-    const conf = rec?.confidence_score ?? rec?.confidence ?? 0
-    if (!best || conf > best.score) return { score: conf, value: rec?.title || 'N/A' }
+    const score = rec?.priority_score ?? 0
+    const name = rec?.action || rec?.action_summary || 'Unnamed'
+    if (!best || score > best.score) return { score, value: name }
     return best
   }, null)
 
@@ -250,10 +278,10 @@ export default function RecommendationsPage({ session, onNavigate }) {
               <div style={{ border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', padding: '11px 12px', color: 'var(--muted)', fontSize: 10 }}>No recommendations available yet.</div>
             ) : recs.map((rec) => (
               <RecCard
-                key={rec.recommendation_id || rec.id || rec.title}
+                key={rec.recommendation_id || rec.id || rec.action}
                 rec={rec}
-                expanded={expandedId === (rec.recommendation_id || rec.id || rec.title)}
-                onToggle={() => setExpandedId(expandedId === (rec.recommendation_id || rec.id || rec.title) ? null : (rec.recommendation_id || rec.id || rec.title))}
+                expanded={expandedId === (rec.recommendation_id || rec.id || rec.action)}
+                onToggle={() => setExpandedId(expandedId === (rec.recommendation_id || rec.id || rec.action) ? null : (rec.recommendation_id || rec.id || rec.action))}
                 onBuildPlan={() => onNavigate && onNavigate('recovery-plans')}
                 baselineContext={baselineContext}
               />
@@ -264,7 +292,7 @@ export default function RecommendationsPage({ session, onNavigate }) {
       ) : subnav === 'log' ? (
         <div style={{ marginTop: 8, border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', padding: '11px 12px', color: 'var(--muted)', fontSize: 10 }}>Decisions you act on will appear here.</div>
       ) : (
-        <div style={{ marginTop: 8, border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', padding: '11px 12px', color: 'var(--muted)', fontSize: 10 }}>Signal data will come from pm_intelligence fields.</div>
+        <div style={{ marginTop: 8, border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', padding: '11px 12px', color: 'var(--muted)', fontSize: 10 }}>Signal-level detail is coming soon — you'll be able to see exactly what triggered each recommendation.</div>
       )}
     </div>
   )

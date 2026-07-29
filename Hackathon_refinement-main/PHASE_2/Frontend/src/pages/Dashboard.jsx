@@ -169,7 +169,7 @@ function HeroBanner({ session, onNavigate }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 11 }}>
-        <KpiTile label="Decision needed by" value={strip.urgency_window || 'This sprint'} color="orange" note="Based on blocker age and critical path" />
+        <KpiTile label="Decision needed by" value={strip.urgency_window || '—'} color="orange" />
         <KpiTile label="Delay exposure" value={delayText} color="yellow" note="Monte Carlo P50 · if no action taken" />
         <KpiTile label="AI confidence" value={`${prob}%`} color="teal" note={`${strip.confidence_pct || '—'}% forecast confidence`} />
       </div>

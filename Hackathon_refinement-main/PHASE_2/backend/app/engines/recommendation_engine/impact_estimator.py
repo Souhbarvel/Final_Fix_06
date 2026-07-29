@@ -734,14 +734,19 @@ class ImpactEstimator:
         )
 
     def _estimate_freeze_scope_request(self, candidate: RecommendationCandidate) -> ImpactEstimate:
+        scope_growth = max(0.0, self.upstream.forecast.scope_growth_hours or 0.0)
+        # Conservative: assume 50% of scope growth is avoidable if scope is frozen now
+        hours_recovered = min(scope_growth * 0.5, 40.0)
+        avg_daily_velocity = max(1.0, self.upstream.metrics.actual_avg_velocity / 8.0)
+        delay_days = round(hours_recovered / avg_daily_velocity, 2) if hours_recovered > 0 else 0.3
         return self._build_estimate(
             candidate,
-            hours_recovered=15.0,
-            delay_days=0.5,
+            hours_recovered=round(hours_recovered, 1),
+            delay_days=delay_days,
             risk_reduction=0.07,
-            confidence=ConfidenceLevel.MEDIUM,
-            evidence=[self._evidence("ForecastEngine", "scope_growth_hours", self.upstream.forecast.scope_growth_hours, 0.0, "Scope growth is the driver behind the request")],
-            notes="Freezing scope limits surprise work and preserves the planned schedule.",
+            confidence=ConfidenceLevel.MEDIUM if scope_growth > 0 else ConfidenceLevel.LOW,
+            evidence=[self._evidence("ForecastEngine", "scope_growth_hours", scope_growth, 0.0, "50% of scope growth assumed avoidable with a scope freeze")],
+            notes=f"Freezing scope prevents ~{round(hours_recovered, 1)}h of unplanned work from entering the backlog.",
         )
 
     def _estimate_pull_forward_item(self, candidate: RecommendationCandidate) -> ImpactEstimate:
@@ -756,14 +761,19 @@ class ImpactEstimator:
         )
 
     def _estimate_split_and_pair(self, candidate: RecommendationCandidate) -> ImpactEstimate:
+        avg_effort = self.upstream.metrics.average_item_effort or 8.0
+        # Splitting reduces rework overhead — estimate 30% of average item effort saved
+        hours_recovered = round(min(avg_effort * 0.3, 20.0), 1)
+        avg_daily_velocity = max(1.0, self.upstream.metrics.actual_avg_velocity / 8.0)
+        delay_days = round(hours_recovered / avg_daily_velocity, 2) if hours_recovered > 0 else 0.4
         return self._build_estimate(
             candidate,
-            hours_recovered=15.0,
-            delay_days=0.4,
+            hours_recovered=hours_recovered,
+            delay_days=delay_days,
             risk_reduction=0.06,
             confidence=ConfidenceLevel.MEDIUM,
-            evidence=[self._evidence("MetricsEngine", "average_item_effort", self.upstream.metrics.average_item_effort, 0.0, "Splitting the work keeps review handoff manageable")],
-            notes="Splitting the work and pairing it with a second reviewer reduces review contention.",
+            evidence=[self._evidence("MetricsEngine", "average_item_effort", avg_effort, 0.0, f"30% of {round(avg_effort, 1)}h average item effort saved by splitting review contention")],
+            notes=f"Splitting and pairing saves ~{hours_recovered}h of rework overhead by reducing review handoff friction.",
         )
 
     def _estimate_assign_second_reviewer(self, candidate: RecommendationCandidate) -> ImpactEstimate:

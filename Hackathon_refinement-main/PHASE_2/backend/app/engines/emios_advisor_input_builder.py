@@ -109,7 +109,7 @@ def _top_eliminated_hypothesis(hypotheses: Any, surviving_hypotheses: Any) -> st
     top = rejected[0]
     statement = getattr(top, "statement", "")
     reason = getattr(top, "rejection_reason", None) or "evidence did not support it"
-    return f"{statement} — ruled out because {reason}" if statement else ""
+    return f"{statement[0].lower() + statement[1:].rstrip('.')} — {reason}" if statement else ""
 
 
 def _build_diagnosis_summary(diagnosis: Any, hypotheses: Any, surviving_hypotheses: Any) -> DiagnosisSummaryFact:

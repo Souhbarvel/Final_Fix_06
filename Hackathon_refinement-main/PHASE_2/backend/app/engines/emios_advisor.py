@@ -123,9 +123,22 @@ def render_fallback(inp: EMIOSAdvisorInput) -> EMIOSAdvisorOutput:
 
     narrative = _plain_causal_narrative(diag.causal_chain)
 
+    def _clean_hypothesis_text(text: str) -> str:
+        if not text:
+            return ""
+        cleaned = text.strip()
+        cleaned = cleaned.removeprefix("Eliminated: ").strip()
+        if "ruled out because" in cleaned.lower():
+            prefix, reason = cleaned.split("ruled out because", 1)
+            prefix = prefix.rstrip(" — ").strip()
+            reason = reason.strip()
+            cleaned = f"{prefix} — {reason}" if prefix else reason
+        return cleaned
+
+    dismissed_hypothesis = _clean_hypothesis_text(diag.top_eliminated_hypothesis)
     ruled_out = (
-        f" Other possibilities were reviewed and ruled out — {diag.top_eliminated_hypothesis}."
-        if diag.top_eliminated_hypothesis
+        f" We also checked whether {dismissed_hypothesis}, but that didn't hold up."
+        if dismissed_hypothesis
         else " No other cause was strong enough to be a serious contender."
     )
     lede = f"In short: {narrative[0].upper() + narrative[1:]}" if narrative else f"{_cause_clause or diag.root_cause}."

@@ -18,8 +18,8 @@ function ComparePlansTable({ plans, onSelectPlan }) {
 
   return (
     <div style={{ border: '1px solid var(--line2)', borderRadius: 5, overflow: 'hidden' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr 1fr 1fr 1fr 1fr 1fr', background: 'var(--panel2)' }}>
-        {['Strategy goal', 'Delivery confidence', 'Delay change', 'Implementation cost', 'Execution speed', 'Forecast stability', 'AI confidence'].map((header) => (
+      <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr 1fr 1fr 1fr 1fr', background: 'var(--panel2)' }}>
+        {['Strategy goal', 'Delivery confidence', 'Delay change', 'Execution speed', 'Forecast stability', 'AI confidence'].map((header) => (
           <div key={header} style={{ padding: '7px 8px', borderRight: '1px solid var(--line2)', fontSize: 8, color: 'var(--quiet)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.1em' }}>{header}</div>
         ))}
       </div>
@@ -28,7 +28,6 @@ function ComparePlansTable({ plans, onSelectPlan }) {
         const score = plan.score || {}
         const actions = plan.actions || []
         const displayData = getRecoveryPlanDisplayData(plan)
-        const implementationCost = actions.reduce((sum, action) => sum + (Number(action.estimated_hours) || 0), 0)
         const executionSpeed = actions.some((action) => action.urgency === 'TODAY') ? 'Fast (immediate)' : 'Moderate (sprint-paced)'
         const aiConfidence = displayData.forecastConfidence || score.confidence || score.overall_confidence || '—'
         const isRecommended = plan.is_recommended || plan.label === 'Recommended'
@@ -45,10 +44,9 @@ function ComparePlansTable({ plans, onSelectPlan }) {
             </div>
             <div style={{ padding: '7px 8px', borderRight: '1px solid var(--line2)', color: 'var(--teal)', fontWeight: 800 }}>{Math.round((score.deadline_probability || 0) * 100)}%</div>
             <div style={{ padding: '7px 8px', borderRight: '1px solid var(--line2)', fontFamily: 'DM Mono, monospace' }}>{formatScheduleVariance(score.expected_delay_days)}</div>
-            <div style={{ padding: '7px 8px', borderRight: '1px solid var(--line2)' }}>{implementationCost}h</div>
             <div style={{ padding: '7px 8px', borderRight: '1px solid var(--line2)', color: 'var(--muted)' }}>{executionSpeed}</div>
             <div style={{ padding: '7px 8px', borderRight: '1px solid var(--line2)', color: 'var(--muted)' }}>{displayData.forecastConfidence || '—'}</div>
-            <div style={{ padding: '7px 8px', color: aiConfidence === 'HIGH' ? 'var(--teal)' : 'var(--yellow)', fontWeight: 800 }}>{aiConfidence}</div>
+            <div style={{ padding: '7px 8px', color: aiConfidence === 'HIGH' ? 'var(--teal)' : aiConfidence === 'LOW' ? 'var(--pink)' : 'var(--yellow)', fontWeight: 800 }}>{aiConfidence}</div>
           </div>
         )
       })}

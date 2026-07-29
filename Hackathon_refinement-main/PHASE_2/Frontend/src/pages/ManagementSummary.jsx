@@ -79,9 +79,7 @@ function FinishDateWindow({ sessionId }) {
   const p10       = stats.percentile_10
   const p95       = stats.percentile_95
   const onTimePct = mc?.on_time_probability != null ? Math.round(mc.on_time_probability * 100) : null
-  const confidence = forecast?.confidence_score != null
-    ? forecast.confidence_score
-    : forecast?.forecast_result?.confidence_score
+  const confidence = forecast?.confidence?.confidence_score ?? null
 
   // Dates: committed comes from the MC target; expected from deterministic forecast
   const targetDate      = mc?.target_end_date ?? forecast?.target_end_date ?? null
@@ -120,6 +118,12 @@ function FinishDateWindow({ sessionId }) {
       color: 'text-violet-300', border: 'border-violet-500/40', bg: 'bg-violet-500/5', accent: 'text-violet-400',
     },
     {
+      label: 'Deterministic Estimate',
+      hint: 'Single-point forecast from remaining effort ÷ current velocity. Use as a sanity check alongside the simulation dates.',
+      value: fmtShort(expectedFinish),
+      color: 'text-sky-300', border: 'border-sky-500/40', bg: 'bg-sky-500/5', accent: 'text-sky-400',
+    },
+    {
       label: 'Likely Finish',
       hint:  `The median outcome across ${simulationCountLabel}. Half of all modelled scenarios finish before this date, half after. Use as the baseline planning estimate.`,
       value: fmtShort(stats.percentile_50 ?? null),
@@ -132,7 +136,7 @@ function FinishDateWindow({ sessionId }) {
       color: 'text-amber-300',  border: 'border-amber-400/40',  bg: 'bg-amber-400/5',  accent: 'text-amber-400',
     },
     {
-      label: 'P95 Confidence Ceiling',
+      label: 'Worst-Case Ceiling',
       hint:  '95th percentile outcome — only 1 in 20 simulations exceed this date. Use as the outer boundary for contingency planning, not as a target.',
       value: fmtShort(worstCase),
       color: 'text-rose-300',   border: 'border-rose-500/40',   bg: 'bg-rose-500/5',   accent: 'text-rose-400',
@@ -196,7 +200,7 @@ function FinishDateWindow({ sessionId }) {
           </div>
 
           {/* Manager date cards */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 mt-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 mt-2">
             {DATE_CARDS.map(({ label, hint, value, color, border, bg, accent }) => (
               <div key={label} className={`rounded-lg border ${border} ${bg} p-2.5`}>
                 <p className={`text-[10px] font-medium mb-0.5 ${accent}`}>{label}</p>
@@ -233,7 +237,7 @@ function RiskConcentration({ sessionId }) {
   useEffect(() => {
     if (!sessionId) return
     api.risk(sessionId)
-      .then(r => { setRisk(r?.risk_analysis ?? r?.risk_assessment ?? r); setLoading(false) })
+      .then(r => { setRisk(r?.risk_analysis ?? null); setLoading(false) })
       .catch(() => setLoading(false))
   }, [sessionId])
 
@@ -425,9 +429,9 @@ function CriticalPathPanel({ deps, stalledItemIds = [] }) {
         {growth != null && (
           <>
             <div className="flex flex-col">
-              <p className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Scope growth</p>
+              <p className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Critical path growth</p>
               <p className={`text-xl font-bold ${growth > 10 ? 'text-rose-400' : growth > 0 ? 'text-amber-400' : 'text-teal-400'}`}>
-                {growth > 0 ? `+${growth}%` : growth === 0 ? 'None' : `${growth}%`}
+                {growth > 0 ? `+${growth}%` : growth === 0 ? '0% — no change' : `${growth}%`}
               </p>
             </div>
             <div className="w-px h-8 bg-slate-800 flex-none" />
@@ -859,7 +863,7 @@ function PMOKpiPanel({ sessionId, onStalledIds }) {
 
         {/* SPI */}
         <div className="rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2.5">
-          <p className="text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500 mb-1">Schedule Perf. Index</p>
+          <p className="text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500 mb-1">Schedule Pace</p>
           <p className={`text-2xl font-bold ${spiColor(spi)}`}>{spi != null ? spi.toFixed(2) : '—'}</p>
           <p className={`text-[10px] mt-0.5 ${spiColor(spi)}`}>{spiLabel(spi)}</p>
           <p className="text-[9px] text-slate-500 mt-1">
@@ -880,7 +884,7 @@ function PMOKpiPanel({ sessionId, onStalledIds }) {
             {kpi.sprints_on_time_count}/{kpi.sprints_due_count} sprints closed on time
           </p>
           <p className="text-[9px] text-slate-500">
-            Milestone score: {pct(kpi.milestone_adherence_score)}
+            Sprint close quality: {pct(kpi.milestone_adherence_score)}
           </p>
         </div>
 
@@ -936,8 +940,8 @@ function PMOKpiPanel({ sessionId, onStalledIds }) {
               <p className={`text-lg font-bold ${kpi.critical_path_scope_growth_percent > 0 ? 'text-amber-300' : 'text-teal-300'}`}>
                 {kpi.critical_path_scope_growth_percent > 0 ? `+${kpi.critical_path_scope_growth_percent.toFixed(1)}%` : `${kpi.critical_path_scope_growth_percent.toFixed(1)}%`}
               </p>
-              <p className="text-[9px] text-slate-500">scope growth</p>
-              <p className="text-[9px] text-slate-600 leading-tight mt-0.5">additional work added since the original plan</p>
+              <p className="text-[9px] text-slate-500">critical path growth</p>
+              <p className="text-[9px] text-slate-600 leading-tight mt-0.5">How much longer the critical dependency chain has grown vs. original estimates.</p>
             </div>
             <div>
               <p className={`text-lg font-bold ${kpi.critical_path_floored_item_count > 0 ? 'text-amber-300' : 'text-teal-300'}`}>
@@ -1041,7 +1045,7 @@ function PMOKpiPanel({ sessionId, onStalledIds }) {
                           {isCompleted ? '✓ Closed' : isPastDue ? '⚠ Still open' : '◌ Future'}
                         </td>
                         <td className={`py-1.5 text-right ${driftColor}`}>
-                          {drift > 0 ? `+${drift.toFixed(1)}d` : drift === 0 && isCompleted && isPastDue ? '0d ✓' : drift === 0 ? '—' : `${drift.toFixed(1)}d`}
+                          {drift > 0 ? `+${drift.toFixed(1)}d` : isCompleted ? '✓' : '—'}
                         </td>
                       </tr>
                     )
@@ -1253,7 +1257,7 @@ function TrendPanel({ sessionId }) {
               <th className="py-1.5 px-3 text-right font-medium">High-conf (P80)</th>
               <th className="py-1.5 px-3 text-right font-medium">Ceiling (P95)</th>
               <th className="py-1.5 px-3 text-right font-medium">On-time</th>
-              <th className="py-1.5 pl-3 text-right font-medium">Delay</th>
+              <th className="py-1.5 pl-3 text-right font-medium">vs. Target</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
@@ -1304,12 +1308,18 @@ function TrendPanel({ sessionId }) {
                       : 'text-rose-300'
                     }`}>
                       {e.on_time_probability != null
-                        ? `${Math.round(e.on_time_probability * 100)}%`
+                        ? `${Math.round(e.on_time_probability)}%`
                         : '—'}
                     </p>
-                    {e.on_time_delta != null && (
+                    {e.on_time_delta != null && e.on_time_delta !== 0 && (
                       <div className="flex justify-end mt-0.5">
-                        <DeltaChip days={Math.round(e.on_time_delta * 100)} invert={true} />
+                        <span className={`inline-flex items-center text-[9px] font-semibold px-1.5 py-0.5 rounded ${
+                          e.on_time_delta > 0
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                        }`}>
+                          {e.on_time_delta > 0 ? '+' : ''}{Math.round(e.on_time_delta)}pp
+                        </span>
                       </div>
                     )}
                   </td>

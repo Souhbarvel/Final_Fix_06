@@ -193,6 +193,24 @@ def test_velocity_hypothesis_killed_by_pto_artifact():
     assert VELOCITY not in [hypothesis_category(h) for h in survivors]
 
 
+def test_rejection_reasons_do_not_include_internal_eliminated_prefix():
+    state = _state()
+    metrics = _metrics(trend=0.0, series=[100, 98, 97])
+    mc = _mc(0.2)
+    bundle = EvidenceCollector().run(
+        _validation(), state, forecast=_forecast(), risk_result=_risk(),
+        metrics=metrics, monte_carlo=mc,
+    )
+    hyps = HypothesisGenerator().run(bundle, state, forecast=_forecast(),
+                                     metrics=metrics, monte_carlo=mc)
+    HypothesisEliminator().run(hyps, bundle, state, forecast=_forecast(),
+                               metrics=metrics, monte_carlo=mc)
+
+    rejected = [h for h in hyps if h.status == HypothesisStatus.REJECTED]
+    assert rejected
+    assert all(not (h.rejection_reason or "").startswith("Eliminated:") for h in rejected)
+
+
 # ---- Stage 6: Root Cause Analysis ----------------------------------------
 def test_diagnosis_confidence_matches_top_posterior():
     raised = datetime(2026, 6, 1, tzinfo=timezone.utc)
