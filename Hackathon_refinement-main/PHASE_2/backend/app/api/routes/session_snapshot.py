@@ -171,10 +171,7 @@ def get_session_snapshot(session_id: str = Query(...)):
 
     emios_strip: Dict = {}
     if diagnosis:
-        raw_root_cause = (
-            _safe_val(diagnosis, "actionable_root_cause")
-            or _safe_val(diagnosis, "root_cause")
-        )
+        raw_root_cause = _safe_val(diagnosis, "root_cause")
         emios_strip["urgency_window"] = _derive_urgency_window(session.project_state)
         # diagnosis.root_cause is a 2-sentence narrative, e.g.
         # "Resource over-allocation (...) is the root cause. Rebalance load or add capacity."

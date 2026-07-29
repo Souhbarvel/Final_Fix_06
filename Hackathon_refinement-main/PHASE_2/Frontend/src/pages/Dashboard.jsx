@@ -35,10 +35,10 @@ function KpiTile({ label, value, color = '', note }) {
     orange: 'var(--orange)',
   }
   return (
-    <div style={{ border: '1px solid var(--line2)', borderRadius: 5, background: 'oklch(17% .036 255)', padding: '8px 9px' }}>
-      <span style={{ display: 'block', color: 'var(--quiet)', fontSize: 8, fontWeight: 800, letterSpacing: '.11em', textTransform: 'uppercase' }}>{label}</span>
-      <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2, color: colorMap[color] || 'var(--text)' }}>{value || '—'}</div>
-      {note && <div style={{ color: 'var(--muted)', fontSize: 8, marginTop: 1 }}>{note}</div>}
+    <div style={{ border: '1px solid var(--line2)', borderRadius: 5, background: 'oklch(17% .036 255)', padding: '10px 11px' }}>
+      <span className="block uppercase tracking-[0.2em] text-slate-400" style={{ fontSize: 10, fontWeight: 700 }}>{label}</span>
+      <div style={{ fontSize: 18, fontWeight: 800, marginTop: 3, color: colorMap[color] || 'var(--text)' }}>{value || '—'}</div>
+      {note && <div className="text-slate-500" style={{ fontSize: 10, marginTop: 2 }}>{note}</div>}
     </div>
   )
 }
@@ -77,24 +77,26 @@ function OverviewPage({ session, onNavigate }) {
 
   return (
     <div>
-      <HeroBanner session={session} onNavigate={onNavigate} />
-      <section style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', padding: '11px 12px', marginTop: 9 }}>
+      <section style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', padding: '11px 12px' }}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-sm uppercase tracking-[0.3em] text-amber-400">Project Overview</p>
+            <p className="text-sm uppercase tracking-[0.3em] text-amber-400">Project</p>
             <h2 style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>{summary.project_name}</h2>
             <p style={{ fontSize: 10, color: 'var(--muted)', marginTop: 3 }}>{summary.customer} · Managed by {summary.project_manager}</p>
           </div>
-
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6, marginTop: 9 }}>
-          <KpiTile label="Sprints" value={`${summary.completed_sprints ?? '—'} / ${summary.total_sprints ?? '—'}`} />
+          <KpiTile label="Sprints completed" value={`${summary.completed_sprints ?? '—'} of ${summary.total_sprints ?? '—'}`} />
           <KpiTile label="Blockers active" value={blockerLoading ? '…' : (blockerCount ?? '—')} color="pink" />
           <KpiTile label="Work items" value={summary.total_work_items ?? '—'} />
           <KpiTile label="Dependencies" value={summary.total_dependencies ?? '—'} />
         </div>
       </section>
+
+      <div style={{ marginTop: 9 }}>
+        <HeroBanner session={session} onNavigate={onNavigate} />
+      </div>
     </div>
   )
 }
@@ -148,30 +150,21 @@ function HeroBanner({ session, onNavigate }) {
 
   return (
     <div className="summary" style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', padding: '11px 12px', marginBottom: 9 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+      <div>
         <div>
-          <div style={{ color: 'var(--orange)', fontSize: 8, fontWeight: 800, letterSpacing: '.18em', textTransform: 'uppercase' }}>AI project verdict</div>
+          <div className="text-sm uppercase tracking-[0.3em] text-amber-400">AI project verdict</div>
           <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4, maxWidth: 600 }}>{strip.reasoning_explanation || 'Analyzing project…'}</div>
           <div style={{ color: 'var(--muted)', fontSize: 10, marginTop: 4, maxWidth: 600 }}>
             {strip.confidence_pct}% confidence · Root cause: {strip.root_cause || '—'}
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-end' }}>
-          <button onClick={() => onNavigate('recommendations')}
-            style={{ border: '1px solid var(--teal)', background: 'var(--teal)', color: 'var(--bg)', borderRadius: 4, padding: '6px 10px', fontSize: 9, fontWeight: 800, cursor: 'pointer' }}>
-            What should I do? →
-          </button>
-          <button onClick={() => onNavigate('recovery-plans')}
-            style={{ border: '1px solid var(--line)', background: 'var(--panel2)', color: 'var(--muted)', borderRadius: 4, padding: '6px 10px', fontSize: 9, cursor: 'pointer' }}>
-            See recovery options →
-          </button>
-        </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginTop: 11 }}>
+      <div className="mt-11 grid grid-cols-2 gap-6 sm:grid-cols-4">
         <KpiTile label="Decision needed by" value={strip.urgency_window || '—'} color="orange" />
         <KpiTile label="Delay exposure" value={delayText} color="yellow" note="Monte Carlo P50 · if no action taken" />
-        <KpiTile label="AI confidence" value={`${prob}%`} color="teal" note={`${strip.confidence_pct || '—'}% forecast confidence`} />
+        <KpiTile label="On-time probability" value={`${prob}%`} color="teal" note="Chance of hitting the target date" />
+        <KpiTile label="Diagnosis confidence" value={`${strip.confidence_pct ?? '—'}%`} color="teal" note="How sure the engine is about the root cause" />
       </div>
     </div>
   )
@@ -238,6 +231,8 @@ function DelayDiagnosis({session}){
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [forecast, setForecast] = useState(null)
+  const [historical, setHistorical] = useState(null)
+  const [rootCause, setRootCause] = useState(null)
   const [mounted, setMounted] = useState(false)
 
   const sessionId = session?.project_summary?.session_id || ''
@@ -246,12 +241,23 @@ function DelayDiagnosis({session}){
     if (!sessionId) { setError(new Error('Missing session id')); setLoading(false); return }
     setLoading(true)
     setError(null)
-    api.forecast(sessionId)
-      .then(f => { setForecast(f?.forecast ?? f); setLoading(false) })
+    Promise.all([
+      api.forecast(sessionId),
+      api.sessionSnapshot(sessionId),
+    ])
+      .then(([f, snapshot]) => {
+        setForecast(f?.forecast ?? f)
+        setHistorical(snapshot?.historical ?? null)
+        setLoading(false)
+      })
       .catch(err => { setError(err); setLoading(false) })
   }
 
   useEffect(() => { fetchData() }, [sessionId])
+  useEffect(() => {
+    if (!sessionId) return
+    api.diagnosis(sessionId).then(setRootCause).catch(() => setRootCause(null))
+  }, [sessionId])
   useEffect(() => {
     if (forecast?.steering_brief){
       setMounted(false)
@@ -359,6 +365,12 @@ function DelayDiagnosis({session}){
         </div>
       </div>
 
+      {historical?.recurring_blocker_count > 0 && (
+        <p className="mt-3 text-xs text-slate-500">
+          ⟳ {historical.recurring_blocker_count} blocker categor{historical.recurring_blocker_count === 1 ? 'y has' : 'ies have'} recurred across past sprints — see 🏥 Sprint Health for detail.
+        </p>
+      )}
+
       {/* Waterfall: exact reconciliation to the headline delay number */}
       <div className="mt-6">
         <div className="flex items-center justify-between">
@@ -414,6 +426,39 @@ function DelayDiagnosis({session}){
           )}
         </div>
       </div>
+
+      {rootCause?.findings?.length > 0 && (
+        <div className="mt-6">
+          <p className="text-xs uppercase tracking-[0.25em] text-slate-400 mb-1">
+            Root cause breakdown — all categories checked
+          </p>
+          {rootCause.headline && (
+            <p className="text-xs text-slate-500 mb-3">{rootCause.headline}</p>
+          )}
+          <div className="grid grid-cols-3 gap-2">
+            {rootCause.findings.map(f => {
+              const impactTone =
+                f.impact === 'High'   ? 'border-rose-500/40 bg-rose-500/10 text-rose-300' :
+                f.impact === 'Medium' ? 'border-amber-500/40 bg-amber-500/10 text-amber-300' :
+                f.impact === 'Low'    ? 'border-slate-600 bg-slate-800/60 text-slate-300' :
+                                         'border-slate-800 bg-slate-950/40 text-slate-600'
+              return (
+                <div key={f.category} className={`rounded-xl border px-3 py-2 ${impactTone}`}>
+                  <div className="text-[11px] font-semibold">{f.root_cause}</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    {f.observed
+                      ? `${f.signal_count} signal${f.signal_count === 1 ? '' : 's'} · ${f.impact}`
+                      : 'Not observed'}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <p className="mt-2 text-[10px] text-slate-500">
+            Full reasoning chain and ruled-out alternatives are in the 🧠 Reasoning Trace tab.
+          </p>
+        </div>
+      )}
 
       {brief.scope_note && (
         <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-100">

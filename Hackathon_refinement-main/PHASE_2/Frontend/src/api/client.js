@@ -136,6 +136,10 @@ export const api = {
     const resp = await fetch(sessionUrl('/reasoning-trace', sessionId))
     return unwrapResponse(resp)
   },
+  diagnosis: async (sessionId = '') => {
+    const resp = await fetch(sessionUrl('/diagnosis', sessionId))
+    return unwrapResponse(resp)
+  },
   sprintHealth: async (sessionId = '') => {
     const resp = await fetch(sessionUrl('/sprint-health', sessionId))
     return unwrapResponse(resp)
