@@ -70,7 +70,7 @@ Respond with ONLY a JSON object, no markdown fences, matching exactly:
 
 
 class _GeneratesJSON(Protocol):
-    async def generate(self, system_prompt: str, user_message: str) -> Any: ...
+    async def generate(self, user_message: str, system_prompt: str | None = None) -> Any: ...
 
 
 def render_fallback(inp: EMIOSAdvisorInput) -> EMIOSAdvisorOutput:
@@ -202,7 +202,7 @@ class EMIOSAdvisor:
                 "Here is the reasoning-chain snapshot to explain:\n\n"
                 f"{inp.model_dump_json(indent=2)}"
             )
-            raw = await client.generate(EMIOS_SYSTEM_PROMPT, user_message)
+            raw = await client.generate(user_message=user_message, system_prompt=EMIOS_SYSTEM_PROMPT)
             if isinstance(raw, str):
                 raw = json.loads(raw)
             output = EMIOSAdvisorOutput.model_validate({**raw, "status": "ok"})

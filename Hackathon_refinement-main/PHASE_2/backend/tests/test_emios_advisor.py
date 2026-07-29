@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 
-from app.engines.emios_advisor import EMIOSAdvisor, render_fallback
+from app.engines.emios_advisor import EMIOSAdvisor, EMIOS_SYSTEM_PROMPT, render_fallback
 from app.engines.emios_advisor_contract import (
     DecisionSummaryFact,
     DiagnosisSummaryFact,
@@ -169,6 +169,29 @@ async def test_run_with_ai_returns_ok_status_on_success():
     out = await EMIOSAdvisor().run_with_ai(_full_input(), client=_GoodClient())
     assert out.status == "ok"
     assert "supplier delay" in out.executive_summary.lower()
+
+
+@pytest.mark.asyncio
+async def test_run_with_ai_passes_correct_roles_to_client():
+    class _RecordingClient:
+        def __init__(self):
+            self.received = None
+
+        async def generate(self, user_message, system_prompt=None):
+            self.received = (user_message, system_prompt)
+            return {
+                "executive_summary": "x",
+                "reasoning_explanation": "x",
+                "decision_explanation": "x",
+                "confidence_statement": "x",
+            }
+
+    client = _RecordingClient()
+    await EMIOSAdvisor().run_with_ai(inp=_full_input(), client=client)
+
+    user_msg, sys_prompt = client.received
+    assert sys_prompt == EMIOS_SYSTEM_PROMPT
+    assert "reasoning-chain snapshot" in user_msg
 
 
 # ---------------------------------------------------------------------------

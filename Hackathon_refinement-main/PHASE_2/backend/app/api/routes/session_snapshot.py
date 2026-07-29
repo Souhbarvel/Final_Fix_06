@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query
 from typing import Any, Dict, Optional
 
 from app.api.models import ApiResponse
+from app.engines.emios_advisor_runtime import _upgrade_advisor_with_ai
 from app.storage.session_store import get_or_build_pipeline_result, store
 from app.engines.pmo_kpi_engine import PMOKpiEngine
 
@@ -82,7 +83,7 @@ def _derive_urgency_window(state: Any) -> Optional[str]:
 
 
 @router.get("/session-snapshot")
-def get_session_snapshot(session_id: str = Query(...)):
+async def get_session_snapshot(session_id: str = Query(...)):
     """
     Single-call snapshot of forecast, Monte Carlo, risk, and project summary.
 
@@ -102,6 +103,8 @@ def get_session_snapshot(session_id: str = Query(...)):
         result = get_or_build_pipeline_result(session_id)
     except Exception as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    await _upgrade_advisor_with_ai(result)
 
     # ── Monte Carlo ───────────────────────────────────────────────────────────
     mc = _safe_val(result, "monte_carlo")

@@ -308,12 +308,12 @@ class ClaudeClient:
         )
         self._anthropic = _anthropic
 
-    async def generate(self, user_message: str) -> Dict[str, Any]:
+    async def generate(self, user_message: str, system_prompt: str | None = None) -> Dict[str, Any]:
         last_exc: Exception | None = None
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:
-                return await self._create_message(user_message)
+                return await self._create_message(user_message, system_prompt=system_prompt)
 
             except httpx.TimeoutException as exc:
                 logger.warning(
@@ -360,11 +360,11 @@ class ClaudeClient:
             err.__cause__ = last_exc
         raise err
 
-    async def _create_message(self, user_message: str) -> Dict[str, Any]:
+    async def _create_message(self, user_message: str, system_prompt: str | None = None) -> Dict[str, Any]:
         response = await self._client.messages.create(
             model="claude-sonnet-4-6",
             max_tokens=self._settings.ai_max_tokens,
-            system=ADVISOR_SYSTEM_PROMPT,
+            system=system_prompt or ADVISOR_SYSTEM_PROMPT,
             tools=[ADVISOR_OUTPUT_TOOL],
             tool_choice={"type": "tool", "name": "submit_advisor_explanation"},
             messages=[{"role": "user", "content": user_message}],

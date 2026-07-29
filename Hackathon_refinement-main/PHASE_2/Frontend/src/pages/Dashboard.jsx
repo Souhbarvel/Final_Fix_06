@@ -18,6 +18,23 @@ const tabs = [
   { key: 'reasoning-trace',       label: '🧠 Reasoning Trace' },
 ]
 
+function OverviewCard({ children, className = '', style = {} }) {
+  return (
+    <section
+      className={className}
+      style={{
+        border: '1px solid var(--line)',
+        borderRadius: 8,
+        background: 'var(--panel)',
+        padding: '11px 12px',
+        ...style,
+      }}
+    >
+      {children}
+    </section>
+  )
+}
+
 function MetricCard({label, value}){
   return (
     <div className="rounded-2xl border border-slate-700 bg-slate-900 p-4">
@@ -36,7 +53,7 @@ function KpiTile({ label, value, color = '', note }) {
   }
   return (
     <div style={{ border: '1px solid var(--line2)', borderRadius: 5, background: 'oklch(17% .036 255)', padding: '10px 11px' }}>
-      <span className="block uppercase tracking-[0.2em] text-slate-400" style={{ fontSize: 10, fontWeight: 700 }}>{label}</span>
+      <span className="block uppercase tracking-[0.2em] text-slate-300" style={{ fontSize: 10, fontWeight: 700 }}>{label}</span>
       <div style={{ fontSize: 18, fontWeight: 800, marginTop: 3, color: colorMap[color] || 'var(--text)' }}>{value || '—'}</div>
       {note && <div className="text-slate-500" style={{ fontSize: 10, marginTop: 2 }}>{note}</div>}
     </div>
@@ -77,7 +94,7 @@ function OverviewPage({ session, onNavigate }) {
 
   return (
     <div>
-      <section style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', padding: '11px 12px' }}>
+      <OverviewCard>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.3em] text-amber-400">Project</p>
@@ -92,7 +109,7 @@ function OverviewPage({ session, onNavigate }) {
           <KpiTile label="Work items" value={summary.total_work_items ?? '—'} />
           <KpiTile label="Dependencies" value={summary.total_dependencies ?? '—'} />
         </div>
-      </section>
+      </OverviewCard>
 
       <div style={{ marginTop: 9 }}>
         <HeroBanner session={session} onNavigate={onNavigate} />
@@ -125,37 +142,40 @@ function HeroBanner({ session, onNavigate }) {
   useEffect(() => { fetchData() }, [sessionId])
 
   if (loading) return (
-    <section className="rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-inner shadow-black/20">
+    <OverviewCard className="shadow-inner shadow-black/20">
       <p className="text-sm uppercase tracking-[0.3em] text-amber-400">Project status</p>
       <h2 className="mt-2 text-3xl font-extrabold text-white">Computing forecast…</h2>
       <p className="mt-2 text-sm text-slate-400">Running Monte Carlo simulation</p>
-    </section>
+    </OverviewCard>
   )
 
   if (error) return (
-    <section className="rounded-3xl border border-rose-600 bg-rose-900/10 p-6">
+    <OverviewCard
+      className="shadow-inner shadow-black/20"
+      style={{ borderColor: 'rgba(244, 63, 94, 0.6)', background: 'rgba(127, 29, 29, 0.12)' }}
+    >
       <p className="text-sm uppercase tracking-[0.3em] text-rose-400">Project status</p>
       <h2 className="mt-2 text-3xl font-extrabold text-rose-200">Status unavailable</h2>
       <p className="mt-2 text-sm text-rose-300">{error.message || 'Failed to load forecast or Monte Carlo results'}</p>
       <button onClick={fetchData} className="mt-4 rounded-2xl border border-rose-500 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-200">Retry</button>
-    </section>
+    </OverviewCard>
   )
 
   const mc = snap?.monte_carlo || {}
   const forecast = snap?.forecast || {}
   const strip = snap?.emios_strip || {}
 
-  const prob = mc.deadline_probability != null ? Math.round(mc.deadline_probability * 100) : '—'
-  const delayText = mc.expected_delay_days != null ? formatScheduleVariance(mc.expected_delay_days) : '—'
+  const prob = mc.on_time_probability != null ? Math.round(mc.on_time_probability * 100) : '—'
+  const delayText = forecast.expected_delay_days != null ? formatScheduleVariance(forecast.expected_delay_days) : '—'
 
   return (
-    <div className="summary" style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', padding: '11px 12px', marginBottom: 9 }}>
+    <OverviewCard className="summary" style={{ marginBottom: 9 }}>
       <div>
         <div>
           <div className="text-sm uppercase tracking-[0.3em] text-amber-400">AI project verdict</div>
           <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4, maxWidth: 600 }}>{strip.reasoning_explanation || 'Analyzing project…'}</div>
           <div style={{ color: 'var(--muted)', fontSize: 10, marginTop: 4, maxWidth: 600 }}>
-            {strip.confidence_pct}% confidence · Root cause: {strip.root_cause || '—'}
+            {strip.confidence_pct != null ? `${strip.confidence_pct}% confidence` : 'Confidence unavailable'} · Root cause: {strip.root_cause || 'Data unavailable'}
           </div>
         </div>
       </div>
@@ -163,10 +183,10 @@ function HeroBanner({ session, onNavigate }) {
       <div className="mt-11 grid grid-cols-2 gap-6 sm:grid-cols-4">
         <KpiTile label="Decision needed by" value={strip.urgency_window || '—'} color="orange" />
         <KpiTile label="Delay exposure" value={delayText} color="yellow" note="Monte Carlo P50 · if no action taken" />
-        <KpiTile label="On-time probability" value={`${prob}%`} color="teal" note="Chance of hitting the target date" />
-        <KpiTile label="Diagnosis confidence" value={`${strip.confidence_pct ?? '—'}%`} color="teal" note="How sure the engine is about the root cause" />
+        <KpiTile label="On-time probability" value={prob === '—' ? 'Data unavailable' : `${prob}%`} color="teal" note="Chance of hitting the target date" />
+        <KpiTile label="Diagnosis confidence" value={strip.confidence_pct == null ? 'Data unavailable' : `${strip.confidence_pct}%`} color="teal" note="How sure the engine is about the root cause" />
       </div>
-    </div>
+    </OverviewCard>
   )
 }
 
@@ -268,16 +288,16 @@ function DelayDiagnosis({session}){
 
   if(loading){
     return (
-      <section className="rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-inner shadow-black/20 mt-6">
+      <OverviewCard className="mt-6 shadow-inner shadow-black/20">
         <p className="text-sm uppercase tracking-[0.3em] text-amber-400">Steering summary</p>
         <p className="mt-3 text-sm text-slate-400">Loading delay diagnostics…</p>
-      </section>
+      </OverviewCard>
     )
   }
 
   if(error){
     return (
-      <section className="rounded-3xl border border-rose-600 bg-rose-900/10 p-6 shadow-inner shadow-black/20 mt-6">
+      <OverviewCard className="mt-6 shadow-inner shadow-black/20" style={{ borderColor: 'rgba(244, 63, 94, 0.6)', background: 'rgba(127, 29, 29, 0.12)' }}>
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-sm uppercase tracking-[0.3em] text-rose-400">Steering summary</p>
@@ -286,7 +306,7 @@ function DelayDiagnosis({session}){
           </div>
           <button onClick={fetchData} className="rounded-2xl border border-rose-500 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-200">Retry</button>
         </div>
-      </section>
+      </OverviewCard>
     )
   }
 
@@ -294,10 +314,10 @@ function DelayDiagnosis({session}){
 
   if(!forecast || !brief){
     return (
-      <section className="rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-inner shadow-black/20 mt-6">
+      <OverviewCard className="mt-6 shadow-inner shadow-black/20">
         <p className="text-sm uppercase tracking-[0.3em] text-amber-400">Steering summary</p>
         <p className="mt-3 text-sm text-slate-400">No schedule diagnostics are available for this session.</p>
-      </section>
+      </OverviewCard>
     )
   }
 
@@ -308,7 +328,7 @@ function DelayDiagnosis({session}){
 
 
   return (
-    <section className="rounded-3xl border border-slate-700 bg-gradient-to-b from-slate-900 to-slate-900/95 p-6 shadow-inner shadow-black/20 mt-6">
+    <OverviewCard className="mt-6 shadow-inner shadow-black/20">
       {/* Header: this is the slide a manager reads out loud */}
       <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-5">
@@ -415,7 +435,7 @@ function DelayDiagnosis({session}){
                     <div key={d.key} className="flex items-start gap-2">
                       <span className={`mt-0.5 h-2 w-2 flex-none rounded-full ${isRisk ? 'bg-amber-400' : 'bg-slate-600'}`} />
                       <div>
-                        <span className={`text-xs font-medium ${isRisk ? 'text-amber-300' : 'text-slate-500'}`}>{d.label}</span>
+                        <span className={`text-xs font-semibold ${isRisk ? 'text-amber-300' : 'text-slate-300'}`}>{d.label}</span>
                         <p className="text-[11px] text-slate-500 leading-relaxed">{d.detail}</p>
                       </div>
                     </div>
@@ -435,7 +455,7 @@ function DelayDiagnosis({session}){
           {rootCause.headline && (
             <p className="text-xs text-slate-500 mb-3">{rootCause.headline}</p>
           )}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             {rootCause.findings.map(f => {
               const impactTone =
                 f.impact === 'High'   ? 'border-rose-500/40 bg-rose-500/10 text-rose-300' :
@@ -443,11 +463,17 @@ function DelayDiagnosis({session}){
                 f.impact === 'Low'    ? 'border-slate-600 bg-slate-800/60 text-slate-300' :
                                          'border-slate-800 bg-slate-950/40 text-slate-600'
               return (
-                <div key={f.category} className={`rounded-xl border px-3 py-2 ${impactTone}`}>
-                  <div className="text-[11px] font-semibold">{f.root_cause}</div>
-                  <div className="text-[10px] opacity-80 mt-0.5">
+                <div key={f.category} className={`rounded-xl border px-3 py-3 space-y-1.5 ${impactTone}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold">{f.root_cause}</div>
+                    {f.max_severity && <SeverityBadge severity={f.max_severity} />}
+                  </div>
+                  {f.observed && f.sample_explanations?.[0] && (
+                    <p className="text-[10px] opacity-90 leading-snug">{f.sample_explanations[0]}</p>
+                  )}
+                  <div className="text-[10px] opacity-70">
                     {f.observed
-                      ? `${f.signal_count} signal${f.signal_count === 1 ? '' : 's'} · ${f.impact}`
+                      ? `${f.signal_count} signal${f.signal_count === 1 ? '' : 's'} · ${f.impact} impact`
                       : 'Not observed'}
                   </div>
                 </div>
@@ -572,7 +598,7 @@ function DelayDiagnosis({session}){
           <p className="mt-2 text-sm text-slate-300 leading-6">{forecast.forecast_vs_montecarlo_note}</p>
         </details>
       )}
-    </section>
+    </OverviewCard>
   )
 }
 

@@ -599,12 +599,22 @@ class ForecastEngine:
         blocker_days = float(round(remaining_days_blocker_loss, 2))
         spillover_days = float(round(spillover_delay_days, 2))
 
+        # Split the bundled pace/scope bucket into two named contributors
+        # whenever scope growth is meaningful AND the project is behind plan.
+        # This keeps the waterfall additive (scope_days_shown + velocity_days_shown
+        # == pace_scope_days exactly) while surfacing "Scope growth" as its own
+        # line item instead of hiding it inside "Pace vs. plan".
+        split_scope_row = False
+        scope_days_shown = 0.0
+        velocity_days_shown = pace_scope_days
         scope_note = None
         if scope_growth_percent and scope_growth_percent > 0.5:
             if pace_scope_days > 0:
                 # Behind plan overall: scope's share of that gap is bounded by the
                 # gap itself (can't blame scope for more days than are actually late).
-                scope_days_shown = max(0.0, min(scope_impact_days, pace_scope_days))
+                scope_days_shown = float(round(max(0.0, min(scope_impact_days, pace_scope_days)), 2))
+                velocity_days_shown = float(round(pace_scope_days - scope_days_shown, 2))
+                split_scope_row = scope_days_shown > 0
                 scope_note = (
                     f"Scope has grown {scope_growth_percent:.0f}% since baseline, contributing "
                     f"~{scope_days_shown:.1f} of the days above."
@@ -613,7 +623,9 @@ class ForecastEngine:
                 # Ahead of plan overall: scope growth still cost real days, it's just
                 # being offset by the team running faster than planned elsewhere. Show
                 # the true cost rather than clipping it to 0, which reads as "scope
-                # growth was free" — it wasn't.
+                # growth was free" — it wasn't. Kept as a single bucket here (not
+                # split) since the bucket as a whole is negative; the note below
+                # still surfaces the true scope cost informationally.
                 scope_note = (
                     f"Scope has grown {scope_growth_percent:.0f}% since baseline (~{scope_impact_days:.1f} days "
                     f"of added work), but the team is currently running ahead of plan by enough to absorb it."
@@ -682,18 +694,42 @@ class ForecastEngine:
 
         pace_detail = "Remaining work is exactly on pace with plan." if pace_scope_days == 0 else (
             f"Excluding blockers and spillover, team velocity alone would finish {abs(pace_scope_days):.1f} day(s) early — the delay below is what's pulling the date back." if pace_scope_days < 0 else
+            "Remaining work is taking longer than planned at the team's current velocity, excluding the scope growth shown separately above."
+            if split_scope_row else
             "Remaining work is taking longer than planned"
             + (f" — largely scope growth ({scope_growth_percent:.0f}%)." if scope_growth_percent and scope_growth_percent > 5 else " at the team's current velocity.")
         )
         holiday_days = float(round(holiday_padding_days, 2))
-        waterfall = [
-            ForecastSteeringDriver(
-                key="pace_scope",
-                label="Pace vs. plan",
-                days=pace_scope_days,
-                detail=pace_detail,
-                tone="risk" if pace_scope_days > 0 else "good",
-            ),
+
+        if split_scope_row:
+            pace_velocity_rows = [
+                ForecastSteeringDriver(
+                    key="scope_growth",
+                    label="Scope growth",
+                    days=scope_days_shown,
+                    detail=f"Added work since baseline (scope grew {scope_growth_percent:.0f}%) is adding directly to the timeline.",
+                    tone="risk",
+                ),
+                ForecastSteeringDriver(
+                    key="velocity",
+                    label="Velocity vs. plan",
+                    days=velocity_days_shown,
+                    detail=pace_detail,
+                    tone="risk" if velocity_days_shown > 0 else "good",
+                ),
+            ]
+        else:
+            pace_velocity_rows = [
+                ForecastSteeringDriver(
+                    key="pace_scope",
+                    label="Pace vs. plan",
+                    days=pace_scope_days,
+                    detail=pace_detail,
+                    tone="risk" if pace_scope_days > 0 else "good",
+                ),
+            ]
+
+        waterfall = pace_velocity_rows + [
             ForecastSteeringDriver(
                 key="blockers",
                 label="Open blockers",
@@ -719,6 +755,12 @@ class ForecastEngine:
                 tone="risk" if holiday_days > 0 else "neutral",
             ),
         ]
+
+        # Sort by descending impact so PMs see the biggest driver first (Overview
+        # tab: "populate the waterfall using all contributors, sorted by descending
+        # impact"). Zero-day rows keep their relative order at the end since the
+        # frontend renders them separately as risk signals, not additive bars.
+        waterfall.sort(key=lambda d: -d.days)
 
         # Named, owned blockers for the room to make a decision on.
         top_blockers: List[ForecastSteeringBlocker] = []
@@ -804,7 +846,7 @@ class ForecastEngine:
             decision_ask = "Needs a decision: trim scope from upcoming sprints or accept the spillover-driven delay."
         elif dominant and dominant.key == "holidays":
             decision_ask = "No action needed — this is calendar-driven, not a team performance issue. Flag it to stakeholders so the target date reflects mandatory holidays."
-        elif dominant and dominant.key == "pace_scope" and scope_growth_percent and scope_growth_percent > 5:
+        elif dominant and dominant.key in ("pace_scope", "scope_growth") and scope_growth_percent and scope_growth_percent > 5:
             decision_ask = "Needs a decision: approve the scope growth's schedule impact, or de-scope to protect the date."
         elif overloaded_resources:
             top = overloaded_resources[0]
