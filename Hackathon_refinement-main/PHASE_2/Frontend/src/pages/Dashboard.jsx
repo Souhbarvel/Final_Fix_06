@@ -174,9 +174,7 @@ function HeroBanner({ session, onNavigate }) {
         <div>
           <div className="text-sm uppercase tracking-[0.3em] text-amber-400">AI project verdict</div>
           <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4, maxWidth: 600 }}>{strip.reasoning_explanation || 'Analyzing project…'}</div>
-          <div style={{ color: 'var(--muted)', fontSize: 10, marginTop: 4, maxWidth: 600 }}>
-            {strip.confidence_pct != null ? `${strip.confidence_pct}% confidence` : 'Confidence unavailable'} · Root cause: {strip.root_cause || 'Data unavailable'}
-          </div>
+
         </div>
       </div>
 
@@ -184,7 +182,22 @@ function HeroBanner({ session, onNavigate }) {
         <KpiTile label="Decision needed by" value={strip.urgency_window || '—'} color="orange" />
         <KpiTile label="Delay exposure" value={delayText} color="yellow" note="Monte Carlo P50 · if no action taken" />
         <KpiTile label="On-time probability" value={prob === '—' ? 'Data unavailable' : `${prob}%`} color="teal" note="Chance of hitting the target date" />
-        <KpiTile label="Diagnosis confidence" value={strip.confidence_pct == null ? 'Data unavailable' : `${strip.confidence_pct}%`} color="teal" note="How sure the engine is about the root cause" />
+        <KpiTile
+          label="Diagnosis confidence"
+          value={
+            strip.confidence_pct == null ? 'Data unavailable'
+            : strip.confidence_pct >= 75 ? 'High'
+            : strip.confidence_pct >= 50 ? 'Moderate'
+            : 'Low'
+          }
+          color={
+            strip.confidence_pct == null ? ''
+            : strip.confidence_pct >= 75 ? 'teal'
+            : strip.confidence_pct >= 50 ? 'yellow'
+            : 'pink'
+          }
+          note={strip.confidence_pct != null ? `${strip.confidence_pct}% — how certain the engine is` : 'How certain the engine is about the root cause'}
+        />
       </div>
     </OverviewCard>
   )
@@ -385,18 +398,15 @@ function DelayDiagnosis({session}){
         </div>
       </div>
 
-      {historical?.recurring_blocker_count > 0 && (
-        <p className="mt-3 text-xs text-slate-500">
-          ⟳ {historical.recurring_blocker_count} blocker categor{historical.recurring_blocker_count === 1 ? 'y has' : 'ies have'} recurred across past sprints — see 🏥 Sprint Health for detail.
-        </p>
-      )}
+
 
       {/* Waterfall: exact reconciliation to the headline delay number */}
       <div className="mt-6">
-        <div className="flex items-center justify-between">
-          <p className="text-xs uppercase tracking-[0.25em] text-slate-400">Where the {brief.expected_delay_days >= 0 ? 'delay' : 'buffer'} is coming from</p>
-          <p className="text-xs text-slate-500">Adds up to the {Math.abs(brief.expected_delay_days).toFixed(1)}-day {brief.expected_delay_days >= 0 ? 'delay' : 'cushion'} above</p>
-        </div>
+        <p className="text-xs uppercase tracking-[0.25em] text-slate-400">
+          {brief.expected_delay_days >= 0
+            ? 'What is driving the delay'
+            : 'Why we are currently ahead of schedule'}
+        </p>
         <div className="mt-4 space-y-4">
           {/* Additive rows: days > 0 or days < 0 — these sum to expected_delay_days */}
           {brief.waterfall.filter(d => d.days !== 0).map((d, i) => {
@@ -424,67 +434,105 @@ function DelayDiagnosis({session}){
             )
           })}
 
-          {/* Risk-signal rows: days = 0, already priced into additive rows above */}
-          {brief.waterfall.some(d => d.days === 0) && (
-            <div className="mt-4 pt-4 border-t border-slate-800">
-              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-500 mb-3">Risk signals (already priced in above)</p>
-              <div className="space-y-2">
-                {brief.waterfall.filter(d => d.days === 0).map(d => {
-                  const isRisk = d.tone === 'risk'
-                  return (
-                    <div key={d.key} className="flex items-start gap-2">
-                      <span className={`mt-0.5 h-2 w-2 flex-none rounded-full ${isRisk ? 'bg-amber-400' : 'bg-slate-600'}`} />
-                      <div>
-                        <span className={`text-xs font-semibold ${isRisk ? 'text-amber-300' : 'text-slate-300'}`}>{d.label}</span>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">{d.detail}</p>
+          {/* Risk-signal rows: days = 0 — grouped into a single card so they read as one unit */}
+          {brief.waterfall.some(d => d.days === 0) && (() => {
+            const riskSignals = brief.waterfall.filter(d => d.days === 0)
+            const anyRisk = riskSignals.some(d => d.tone === 'risk')
+            return (
+              <div className="mt-4 pt-4 border-t border-slate-800">
+                <div className={`rounded-xl border px-4 py-3 space-y-3 ${anyRisk ? 'border-amber-500/25 bg-amber-500/5' : 'border-slate-700 bg-slate-900/40'}`}>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">Also tracked — already included in the delay above</p>
+                  {riskSignals.map(d => {
+                    const isRisk = d.tone === 'risk'
+                    return (
+                      <div key={d.key} className="flex items-start gap-2.5">
+                        <span className={`mt-0.5 h-2 w-2 flex-none rounded-full ${isRisk ? 'bg-amber-400' : 'bg-slate-600'}`} />
+                        <div>
+                          <span className={`text-xs font-semibold ${isRisk ? 'text-amber-300' : 'text-slate-400'}`}>{d.label}</span>
+                          <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">{d.detail}</p>
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            )
+          })()}
         </div>
       </div>
 
-      {rootCause?.findings?.length > 0 && (
-        <div className="mt-6">
-          <p className="text-xs uppercase tracking-[0.25em] text-slate-400 mb-1">
-            Root cause breakdown — all categories checked
-          </p>
-          {rootCause.headline && (
-            <p className="text-xs text-slate-500 mb-3">{rootCause.headline}</p>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            {rootCause.findings.map(f => {
-              const impactTone =
-                f.impact === 'High'   ? 'border-rose-500/40 bg-rose-500/10 text-rose-300' :
-                f.impact === 'Medium' ? 'border-amber-500/40 bg-amber-500/10 text-amber-300' :
-                f.impact === 'Low'    ? 'border-slate-600 bg-slate-800/60 text-slate-300' :
-                                         'border-slate-800 bg-slate-950/40 text-slate-600'
-              return (
-                <div key={f.category} className={`rounded-xl border px-3 py-3 space-y-1.5 ${impactTone}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-semibold">{f.root_cause}</div>
-                    {f.max_severity && <SeverityBadge severity={f.max_severity} />}
+      {rootCause?.findings?.length > 0 && (() => {
+        const observed = rootCause.findings.filter(f => f.observed)
+        const notObserved = rootCause.findings.filter(f => !f.observed)
+        return (
+          <div className="mt-6">
+            <p className="text-xs uppercase tracking-[0.25em] text-slate-400 mb-1">
+              Why is this project delayed?
+            </p>
+            {rootCause.headline && (
+              <p className="text-xs text-slate-500 mb-3">{rootCause.headline}</p>
+            )}
+
+            {/* Observed findings — the actual problems */}
+            <div className="grid grid-cols-2 gap-2">
+              {observed.map(f => {
+                const impactTone =
+                  f.max_severity === 'critical' ? 'border-rose-500/50 bg-rose-500/10' :
+                  f.impact === 'High'            ? 'border-orange-500/40 bg-orange-500/8' :
+                  f.impact === 'Medium'          ? 'border-amber-500/35 bg-amber-500/8' :
+                                                   'border-slate-600 bg-slate-800/40'
+                const labelColor =
+                  f.max_severity === 'critical' ? 'text-rose-200' :
+                  f.impact === 'High'            ? 'text-orange-200' :
+                  f.impact === 'Medium'          ? 'text-amber-200' :
+                                                   'text-slate-300'
+                return (
+                  <div key={f.category} className={`rounded-xl border px-3 py-3 space-y-2 ${impactTone}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className={`text-[12px] font-bold ${labelColor}`}>{f.root_cause}</div>
+                      {f.max_severity && <SeverityBadge severity={f.max_severity} />}
+                    </div>
+
+                    {/* All evidence lines, not just the first */}
+                    {f.sample_explanations?.length > 0 && (
+                      <ul className="space-y-1">
+                        {f.sample_explanations.map((ex, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5 text-[11px] text-slate-300 leading-snug">
+                            <span className="mt-0.5 text-slate-500 flex-none">›</span>
+                            <span>{ex}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {/* Project item chips */}
+                    {f.contributing_signal_ids?.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {f.contributing_signal_ids.slice(0, 6).map(id => (
+                          <span key={id} className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400">
+                            {id}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="text-[10px] text-slate-500">
+                      Detected in {f.signal_count} project check{f.signal_count === 1 ? '' : 's'} · {f.impact} impact
+                    </div>
                   </div>
-                  {f.observed && f.sample_explanations?.[0] && (
-                    <p className="text-[10px] opacity-90 leading-snug">{f.sample_explanations[0]}</p>
-                  )}
-                  <div className="text-[10px] opacity-70">
-                    {f.observed
-                      ? `${f.signal_count} signal${f.signal_count === 1 ? '' : 's'} · ${f.impact} impact`
-                      : 'Not observed'}
-                  </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
+
+            {/* Not-observed categories — collapsed into a single quiet line */}
+            {notObserved.length > 0 && (
+              <p className="mt-2 text-[10px] text-slate-600">
+                Also checked, not found: {notObserved.map(f => f.root_cause).join(', ')}
+              </p>
+            )}
           </div>
-          <p className="mt-2 text-[10px] text-slate-500">
-            Full reasoning chain and ruled-out alternatives are in the 🧠 Reasoning Trace tab.
-          </p>
-        </div>
-      )}
+        )
+      })()}
 
       {brief.scope_note && (
         <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-100">
@@ -541,9 +589,7 @@ function DelayDiagnosis({session}){
               </tbody>
             </table>
           </div>
-          <p className="mt-1.5 text-[10px] text-slate-500 px-1">
-            The <span className="font-medium text-slate-400">Open blockers</span> figure in the waterfall above is the combined team-velocity drag across all open blockers. Age column turns amber at 7 days and red at 14 days — older blockers compound velocity impact logarithmically.
-          </p>
+
         </div>
       )}
 
@@ -553,8 +599,8 @@ function DelayDiagnosis({session}){
           <p className="text-xs uppercase tracking-[0.25em] text-slate-400 mb-3 flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5 text-amber-400" />
             Resource overload ahead
-            {brief.total_overloaded_resources > brief.overloaded_resources.length && (
-              <span className="normal-case tracking-normal text-slate-500"> — showing top {brief.overloaded_resources.length} of {brief.total_overloaded_resources}</span>
+            {brief.overloaded_resources.length > 0 && (
+              <span className="normal-case tracking-normal text-slate-500"> · {brief.overloaded_resources.length} person{brief.overloaded_resources.length !== 1 ? 's' : ''}</span>
             )}
           </p>
           <div className="overflow-hidden rounded-2xl border border-slate-700">
@@ -583,21 +629,13 @@ function DelayDiagnosis({session}){
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Sprint-level utilization can look fine on average while a specific person is over-allocated — this table surfaces the individuals, not the average.</p>
+
         </div>
       )}
 
-      <div className="mt-6 flex items-center justify-between text-xs text-slate-500">
-        <span>{Math.round((brief.completion_percentage || 0) * 100)}% of scope complete</span>
-        <span>Forecast confidence: <span className="text-slate-300 font-medium">{brief.confidence_level}</span></span>
-      </div>
 
-      {forecast.forecast_vs_montecarlo_note && (
-        <details className="mt-5 rounded-2xl border border-slate-700 bg-slate-950/60 p-4">
-          <summary className="cursor-pointer text-xs uppercase tracking-[0.25em] text-slate-400">Why this can differ from the on-time probability</summary>
-          <p className="mt-2 text-sm text-slate-300 leading-6">{forecast.forecast_vs_montecarlo_note}</p>
-        </details>
-      )}
+
+
     </OverviewCard>
   )
 }

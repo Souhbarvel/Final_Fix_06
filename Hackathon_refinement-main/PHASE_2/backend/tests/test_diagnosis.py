@@ -31,15 +31,17 @@ def _signal(
     signal_id: str = "sig-1",
     explanation: str = "test evidence",
     context: dict = None,
+    affected_item_ids: List[str] | None = None,
+    affected_blocker_ids: List[str] | None = None,
 ) -> OpportunitySignal:
     return OpportunitySignal(
         signal_id=signal_id,
         category=category,
         severity=severity,
-        affected_item_ids=[],
+        affected_item_ids=affected_item_ids or [],
         affected_resource_ids=[],
         affected_sprint_ids=[],
-        affected_blocker_ids=[],
+        affected_blocker_ids=affected_blocker_ids or [],
         evidence=[
             SignalEvidence(
                 source_engine="test",
@@ -123,6 +125,24 @@ class TestRootCauseClassifier:
         planning = next(f for f in result.findings if f.category == RootCauseCategory.PLANNING_ESTIMATION)
         assert planning.observed is True
         assert "Estimates deviated 40%" in planning.sample_explanations[0]
+
+    def test_contributing_signal_ids_use_project_references(self):
+        signals = [
+            _signal(
+                SignalCategory.ESTIMATION_RELIABILITY,
+                SignalSeverity.HIGH,
+                "est-1",
+                explanation="Estimates deviated 40% from actuals",
+                affected_item_ids=["WI-042", "WI-117"],
+                affected_blocker_ids=["BLK-9"],
+            ),
+        ]
+        result = RootCauseClassifier().classify(signals)
+
+        planning = next(f for f in result.findings if f.category == RootCauseCategory.PLANNING_ESTIMATION)
+        assert "WI-042" in planning.contributing_signal_ids
+        assert "WI-117" in planning.contributing_signal_ids
+        assert "BLK-9" in planning.contributing_signal_ids
 
     def test_headline_includes_primary_details(self):
         signals = [

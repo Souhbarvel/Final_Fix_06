@@ -659,8 +659,29 @@ class ForecastEngine:
                         is_blocker_owner=any(_names_match(resource_name, o) for o in blocker_owner_names_early),
                     ))
             rows_early.sort(key=lambda r: (not r.is_blocker_owner, -r.load_pct))
-            total_overloaded_resources = len(rows_early)
-            overloaded_resources = rows_early  # keep the full list; UI decides how much to show, with a count to avoid silent truncation
+
+            # Deduplicate: the same person can appear twice — once with their
+            # username (underscores, all-lowercase from the workbook) and once
+            # with their display name (spaces, mixed-case from a different sheet).
+            # _normalize_name collapses both to the same key.  Keep whichever
+            # version looks more like a display name (fewer underscores wins).
+            seen_canonical: dict = {}  # canonical_key -> index in deduped list
+            deduped: list = []
+            for r in rows_early:
+                key = _normalize_name(r.resource_name)
+                if key not in seen_canonical:
+                    seen_canonical[key] = len(deduped)
+                    deduped.append(r)
+                else:
+                    # Prefer the version without underscores (display name)
+                    existing_idx = seen_canonical[key]
+                    existing = deduped[existing_idx]
+                    if "_" in existing.resource_name and "_" not in r.resource_name:
+                        # Replace with the display-name version
+                        deduped[existing_idx] = r
+
+            total_overloaded_resources = len(deduped)
+            overloaded_resources = deduped  # full list — no cap; UI renders all rows
         except Exception:
             overloaded_resources = []
             total_overloaded_resources = 0
@@ -870,7 +891,7 @@ class ForecastEngine:
             scope_note=scope_note,
             top_blockers=top_blockers,
             total_open_blockers=total_open_blockers,
-            overloaded_resources=overloaded_resources[:5],
+            overloaded_resources=overloaded_resources,
             total_overloaded_resources=total_overloaded_resources,
             decision_ask=decision_ask,
             confidence_level=confidence_level,

@@ -208,9 +208,15 @@ class RootCauseClassifier:
             impact = _IMPACT_FROM_SEVERITY.get(worst_rank, _DEFAULT_IMPACT[category])
 
             samples = []
-            for s in sorted(bucket, key=lambda x: _SEVERITY_RANK.get(x.severity, 1), reverse=True)[:2]:
+            seen_explanations: set = set()
+            for s in sorted(bucket, key=lambda x: _SEVERITY_RANK.get(x.severity, 1), reverse=True):
                 if s.evidence:
-                    samples.append(s.evidence[0].explanation)
+                    text = s.evidence[0].explanation
+                    if text and text not in seen_explanations:
+                        seen_explanations.add(text)
+                        samples.append(text)
+                if len(samples) >= 2:
+                    break
 
             findings.append(
                 RootCauseFinding(
