@@ -874,6 +874,28 @@ class RiskEngine:
         for sprint in self.project_state.sprints:
             sprint_id = sprint.sprint_number
 
+            if sprint.status == SprintStatus.COMPLETED:
+                carryover_count = max(0, int(getattr(sprint, "carryover_count", 0) or 0))
+                if carryover_count >= 3:
+                    completed_carryover_score = 60.0
+                elif carryover_count >= 1:
+                    completed_carryover_score = 25.0
+                else:
+                    completed_carryover_score = 0.0
+
+                sprint_risks.append(
+                    SprintRisk(
+                        sprint_id=sprint_id,
+                        risk_score=completed_carryover_score,
+                        risk_level=self._score_to_level(completed_carryover_score),
+                        blocked_items=0,
+                        spillover_items=0,
+                        overload_pct=0.0,
+                        dependency_count=0,
+                    )
+                )
+                continue
+
             # Count blocked and spillover items for this sprint
             sprint_items = [
                 wi for wi in self.project_state.work_items

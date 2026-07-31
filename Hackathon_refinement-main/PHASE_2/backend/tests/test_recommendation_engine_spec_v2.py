@@ -377,6 +377,32 @@ def test_schedule_gap_signal(minimal_project_state):
     assert signal.flag in ("NONE", "SCHEDULE_AT_RISK", "VELOCITY_CONCERN", "SCOPE_CREEP")
 
 
+def test_scope_signal_uses_baseline_denominator(minimal_project_state):
+    """Scope creep percentage should be based on original baseline estimate, not remaining effort."""
+    metrics = MetricsEngine(minimal_project_state).calculate()
+    dep_engine = DependencyGraphEngine(minimal_project_state)
+    dag = dep_engine.build_dag()
+    cp_engine = CriticalPathEngine(minimal_project_state, dag)
+    cp_result = cp_engine.analyze()
+    spillover = SpilloverAnalysisEngine(minimal_project_state, metrics.average_item_effort).analyze()
+    forecast = ForecastEngine(minimal_project_state, metrics, cp_result, spillover).calculate()
+    monte_carlo = MonteCarloEngine(minimal_project_state, metrics, cp_result, spillover).calculate()
+
+    detector = ScheduleDetector(
+        minimal_project_state,
+        forecast,
+        monte_carlo,
+        None,
+        metrics,
+    )
+    signals = detector.detect()
+    scope_signal = next((signal for signal in signals if signal.context.get("flag") == "SCOPE_CREEP"), None)
+
+    assert scope_signal is not None
+    assert scope_signal.context["scope_inflation_pct"] < 50.0
+    assert scope_signal.context["scope_inflation_pct"] >= 0.0
+
+
 def test_recommendation_generation(minimal_project_state):
     """Test recommendation generation"""
     metrics = MetricsEngine(minimal_project_state).calculate()

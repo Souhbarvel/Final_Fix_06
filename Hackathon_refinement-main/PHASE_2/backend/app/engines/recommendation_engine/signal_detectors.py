@@ -1560,11 +1560,20 @@ class ScheduleDetector:
         
         # Signal 2: Scope creep (secondary signal if scope is growing)
         if scope_growth_hours > 0:
+            # Scope growth percentage must be expressed relative to the original
+            # baseline estimate, not relative to remaining effort. Dividing by
+            # remaining effort produces an inflated figure (406h / 734h = 55.3%)
+            # that contradicts the forecast panel (406h / 1510h = 26.9%).
+            # Use total_effort as the denominator to match forecast_engine.py.
+            _total_baseline = sum(
+                float(wi.estimated_effort_hrs or 0.0)
+                for wi in self.project_state.work_items
+            )
             context: Dict[str, Any] = {
                 "scope_inflation_hours": round(scope_growth_hours, 2),
                 "scope_inflation_pct": round(
-                    (scope_growth_hours / self.forecast.raw_remaining_effort_hours * 100.0)
-                    if self.forecast.raw_remaining_effort_hours > 0 else 0.0,
+                    (scope_growth_hours / _total_baseline * 100.0)
+                    if _total_baseline > 0 else 0.0,
                     2
                 ),
                 "flag": "SCOPE_CREEP",

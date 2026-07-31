@@ -118,6 +118,8 @@ class ForecastEngine:
 
         avg_item_effort = float(getattr(self.metrics, "average_item_effort", 20.0) or 20.0)
         spillover_hours = 0.0
+        _vb = getattr(self.metrics, "velocity_baseline", None)
+        base_velocity = float(_vb.trimmed_avg_hrs if _vb else self.metrics.actual_avg_velocity)
         predicted_spillover_items = 0.0
         if self.spillover:
             try:
@@ -128,12 +130,16 @@ class ForecastEngine:
                 predicted_spillover_items = 0.0
                 spillover_hours = 0.0
 
-        base_velocity = float(
-            self.metrics.actual_avg_velocity
-            or getattr(self.metrics, "effective_project_velocity", 0.0)
-            or self.metrics.planned_total_velocity
-            or 1.0
-        )
+        # Prefer the canonical VelocityBaseline if available.
+        # Fall back to actual_avg_velocity for backward compatibility.
+        _vb = getattr(self.metrics, "velocity_baseline", None)
+        base_velocity = float(_vb.trimmed_avg_hrs if _vb else self.metrics.actual_avg_velocity)
+        if not base_velocity:
+            base_velocity = float(
+                getattr(self.metrics, "effective_project_velocity", 0.0)
+                or self.metrics.planned_total_velocity
+                or 1.0
+            )
         # NOTE: actual_avg_velocity (empirical, from historical SprintActual records) is
         # preferred over effective_project_velocity (theoretical, capacity-based estimate)
         # so this deterministic forecast agrees with MonteCarloEngine, which uses the same
@@ -158,7 +164,7 @@ class ForecastEngine:
             if remaining_sprints:
                 per_sprint_caps = [
                     (
-                        (s.planned_velocity_hrs if getattr(s, 'planned_velocity_hrs', 0.0) and s.planned_velocity_hrs > 0 else float(self.metrics.actual_avg_velocity or 0.0))
+                        (s.planned_velocity_hrs if getattr(s, 'planned_velocity_hrs', 0.0) and s.planned_velocity_hrs > 0 else float(base_velocity or 0.0))
                         + s.simulation_capacity_hrs()  # cross_train_backup / swarm_item write capacity here — must be counted or those actions have no forecast effect
                     )
                     for s in remaining_sprints
@@ -454,6 +460,9 @@ class ForecastEngine:
             planned_window_days=planned_window_days,
             remaining_days_blocker_loss=remaining_days_blocker_loss,
             spillover_delay_days=spillover_delay_days,
+            spillover_penalty_hours=spillover_hours,
+            projected_velocity_per_day=projected_velocity_per_day,
+            velocity_floor_saturated_by_blockers=velocity_floor_saturated_by_blockers,
             scope_growth_percent=scope_growth_percent,
             scope_impact_days=scope_impact_days,
             sprint_days=sprint_days,
@@ -517,8 +526,21 @@ class ForecastEngine:
         """Derive a deterministic forecast confidence score from measurable indicators."""
         velocity_stability = max(0.0, min(1.0, float(self.metrics.velocity_metrics.velocity_stability_score or 0.0)))
         planning_accuracy = max(0.0, min(1.0, float(self.metrics.planning_metrics.planning_accuracy_score or 0.0)))
-        estimation_variance = max(0.0, min(1.0, 1.0 - min(1.0, abs(self.metrics.velocity_variance) / max(self.metrics.actual_avg_velocity, 1.0))))
-        carryover_consistency = max(0.0, min(1.0, 1.0 - min(1.0, self.metrics.historical_carryover_rate)))
+
+        # estimation_variance: measures velocity stability as coefficient of variation.
+        # Use std_dev / mean (not variance / mean) so units are consistent (h/h).
+        _velocity_std_dev = float(self.metrics.velocity_variance ** 0.5) if self.metrics.velocity_variance >= 0 else 0.0
+        _cv = _velocity_std_dev / max(self.metrics.actual_avg_velocity, 1.0)
+        estimation_variance = max(0.0, min(1.0, 1.0 - min(1.0, _cv)))
+
+        # carryover_consistency: measures how much carryover exists relative to sprint size.
+        # Normalize by average sprint size so 1 item out of 10 = low carryover (good),
+        # not "every sprint had carryover" = 100% bad.
+        _total_sprints = max(1, len(self.project_state.sprints))
+        _avg_sprint_size = max(1.0, self.metrics.total_items / _total_sprints)
+        _normalized_carryover = self.metrics.historical_carryover_rate / _avg_sprint_size
+        carryover_consistency = max(0.0, min(1.0, 1.0 - min(1.0, _normalized_carryover)))
+
         blocker_volatility = max(0.0, min(1.0, 1.0 - min(1.0, self.metrics.active_blocker_count / max(self.metrics.total_items, 1))))
         dependency_density = max(0.0, min(1.0, 1.0 - min(1.0, self.metrics.dependency_count / max(self.metrics.total_items, 1))))
         historical_stability = max(0.0, min(1.0, float(self.metrics.velocity_metrics.velocity_stability_score or 0.0)))
@@ -570,6 +592,9 @@ class ForecastEngine:
         planned_window_days: float,
         remaining_days_blocker_loss: float,
         spillover_delay_days: float,
+        spillover_penalty_hours: float = 0.0,
+        projected_velocity_per_day: float = 0.0,
+        velocity_floor_saturated_by_blockers: bool = False,
         scope_growth_percent: float,
         scope_impact_days: float,
         sprint_days: float,
@@ -706,12 +731,32 @@ class ForecastEngine:
             spillover_detail = "Extra days from items expected to carry over into future sprints."
         elif overloaded_resources:
             names = _name_overloads(overloaded_resources)
-            spillover_detail = (
-                f"{names} " + ("are" if len(overloaded_resources) > 1 else "is")
-                + " over-allocated, but not by enough to move the day estimate yet — worth watching. See Resource overload below."
-            )
+            if velocity_floor_saturated_by_blockers and spillover_penalty_hours > 0:
+                conditional_spillover_days = round(spillover_penalty_hours / max(projected_velocity_per_day, 1.0), 1) if projected_velocity_per_day > 0 else 0.0
+                spillover_detail = (
+                    f"Spillover is currently absorbed within the blocker impact — net additional delay is 0 days. "
+                    f"However, {spillover_penalty_hours:.0f}h of predicted spillover exists. "
+                    f"If the top blocker is resolved without addressing overloaded resources, "
+                    f"spillover could add approximately {conditional_spillover_days:.1f} additional days. "
+                    f"Resolve overloads alongside the blocker."
+                )
+            else:
+                spillover_detail = (
+                    f"{names} " + ("are" if len(overloaded_resources) > 1 else "is")
+                    + " over-allocated, but not by enough to move the day estimate yet — worth watching. See Resource overload below."
+                )
         else:
-            spillover_detail = "No material spillover is predicted, and no individual is over-allocated in upcoming sprints either."
+            if velocity_floor_saturated_by_blockers and spillover_penalty_hours > 0:
+                conditional_spillover_days = round(spillover_penalty_hours / max(projected_velocity_per_day, 1.0), 1) if projected_velocity_per_day > 0 else 0.0
+                spillover_detail = (
+                    f"Spillover is currently absorbed within the blocker impact — net additional delay is 0 days. "
+                    f"However, {spillover_penalty_hours:.0f}h of predicted spillover exists. "
+                    f"If the top blocker is resolved without addressing overloaded resources, "
+                    f"spillover could add approximately {conditional_spillover_days:.1f} additional days. "
+                    f"Resolve overloads alongside the blocker."
+                )
+            else:
+                spillover_detail = "No material spillover is predicted, and no individual is over-allocated in upcoming sprints either."
 
         pace_detail = "Remaining work is exactly on pace with plan." if pace_scope_days == 0 else (
             f"Excluding blockers and spillover, team velocity alone would finish {abs(pace_scope_days):.1f} day(s) early — the delay below is what's pulling the date back." if pace_scope_days < 0 else
@@ -945,15 +990,21 @@ class ForecastEngine:
         return sorted(drivers, key=lambda d: d.impact, reverse=True)
 
     def _build_forecast_evidence(self) -> List[ForecastEvidence]:
-        """Expose structured evidence values already available through ProjectMetrics."""
+        """Expose structured evidence values already available through ProjectMetrics.
+
+        NOTE: effective_project_velocity is intentionally excluded from this list.
+        It is an internally-computed capacity estimate that diverges from observed
+        sprint velocity when the team is not operating at theoretical capacity.
+        Displaying it alongside historical velocity confuses readers. Use
+        actual_avg_velocity (observed sprint actuals) as the canonical velocity signal.
+        """
         return [
             ForecastEvidence(
-                name="Effective project velocity",
-                value=getattr(self.metrics, "effective_project_velocity", self.metrics.actual_avg_velocity),
+                name="Historical sprint velocity",
+                value=self.metrics.actual_avg_velocity,
                 unit="hours/sprint",
                 source="MetricsEngine",
             ),
-            ForecastEvidence(name="Historical velocity", value=self.metrics.actual_avg_velocity, unit="hours/sprint", source="MetricsEngine"),
             ForecastEvidence(name="Remaining effort", value=self.metrics.remaining_effort_hours, unit="hours", source="MetricsEngine"),
             ForecastEvidence(name="Critical path remaining effort", value=self.cp_result.critical_path_remaining_hours, unit="hours", source="CriticalPathEngine"),
             ForecastEvidence(name="Carryover history", value=self.metrics.historical_total_carryover_items, unit="items", source="MetricsEngine"),

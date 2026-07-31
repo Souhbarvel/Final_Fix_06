@@ -171,12 +171,32 @@ class PMOKpiEngine:
     # Sprint Adherence Index
     # ------------------------------------------------------------------
     def _sprint_adherence(self):
+        """Sprint adherence: mean delivery rate across completed sprints.
+
+        Delivery rate per sprint = tasks_completed / tasks_planned.
+        Sprints with no tasks_planned are excluded to avoid division by zero.
+        A sprint that 'Completed' its status but delivered 9/11 items scores 0.818,
+        not 1.0 — this reflects actual delivery quality, not administrative status.
+        """
         as_of = self.project_state.project_info.effective_as_of_date()
         due_sprints = [s for s in self.project_state.sprints if s.end_date <= as_of]
         if not due_sprints:
             return 1.0, 0, 0
-        on_time = [s for s in due_sprints if _status_value(s.status) == SprintStatus.COMPLETED.value]
-        return round(len(on_time) / len(due_sprints), 3), len(due_sprints), len(on_time)
+
+        actuals_by_sprint_id = {a.sprint_id: a for a in self.project_state.actuals}
+
+        delivery_rates = []
+        for sprint in due_sprints:
+            actual = actuals_by_sprint_id.get(sprint.sprint_id)
+            if actual is None or actual.tasks_planned == 0:
+                delivery_rates.append(1.0)
+                continue
+            rate = min(1.0, actual.tasks_completed / actual.tasks_planned)
+            delivery_rates.append(rate)
+
+        adherence = round(sum(delivery_rates) / len(delivery_rates), 3) if delivery_rates else 1.0
+        full_delivery_count = sum(1 for r in delivery_rates if r >= 1.0)
+        return adherence, len(due_sprints), full_delivery_count
 
     # ------------------------------------------------------------------
     # Milestone Adherence Score (partial credit)

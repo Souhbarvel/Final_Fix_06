@@ -1,16 +1,19 @@
 """Phase 3 Forecast Engine Tests"""
 import pytest
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from app.domain.models import (
     ProjectInfo, Resource, Sprint, WorkItem, Dependency, Blocker, SprintActual, ProjectState,
-    SkillLevel, WorkItemType, Priority, WorkItemStatus, SprintStatus, BlockerSeverity, DependencyType
+    SkillLevel, WorkItemType, Priority, WorkItemStatus, SprintStatus, BlockerSeverity, BlockerStatus, BlockerCategory, DependencyType
 )
 from app.engines.metrics_engine import MetricsEngine
 from app.engines.dependency_engine import DependencyGraphEngine
 from app.engines.critical_path_engine import CriticalPathEngine
 from app.engines.spillover_engine import SpilloverAnalysisEngine, SpilloverAnalysis
 from app.engines.forecast_engine import ForecastEngine
+from app.engines.pmo_kpi_engine import PMOKpiEngine
+from app.api.models_phase3 import ForecastSteeringDriver
 
 
 def make_sample_project_state() -> ProjectState:
@@ -104,6 +107,162 @@ def make_sample_project_state() -> ProjectState:
     )
 
 
+def test_velocity_baseline_is_exposed_from_metrics_engine():
+    """MetricsEngine should publish a canonical velocity baseline object for downstream engines."""
+    project_state = make_sample_project_state()
+    metrics = MetricsEngine(project_state).calculate()
+
+    assert metrics.velocity_baseline is not None
+    assert metrics.velocity_baseline.trimmed_avg_hrs == metrics.actual_avg_velocity
+    assert metrics.velocity_baseline.simple_avg_hrs == metrics.velocity_metrics.average_velocity
+    assert metrics.velocity_baseline.floor_hrs < metrics.velocity_baseline.trimmed_avg_hrs
+
+
+def test_sprint_adherence_uses_delivery_rate_not_status():
+    """Sprint adherence should reflect actual delivery rate across due sprints."""
+    project_state = make_sample_project_state()
+    project_state.sprints = [
+        Sprint(
+            sprint_id="S1",
+            sprint_name="Sprint 1",
+            sprint_number=1,
+            start_date=datetime(2025, 1, 1),
+            end_date=datetime(2025, 1, 15),
+            working_days=10,
+            sprint_goal="Init",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+        Sprint(
+            sprint_id="S2",
+            sprint_name="Sprint 2",
+            sprint_number=2,
+            start_date=datetime(2025, 1, 16),
+            end_date=datetime(2025, 1, 29),
+            working_days=10,
+            sprint_goal="Build",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+        Sprint(
+            sprint_id="S3",
+            sprint_name="Sprint 3",
+            sprint_number=3,
+            start_date=datetime(2025, 1, 30),
+            end_date=datetime(2025, 2, 12),
+            working_days=10,
+            sprint_goal="Test",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+        Sprint(
+            sprint_id="S4",
+            sprint_name="Sprint 4",
+            sprint_number=4,
+            start_date=datetime(2025, 2, 13),
+            end_date=datetime(2025, 2, 26),
+            working_days=10,
+            sprint_goal="Release",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+        Sprint(
+            sprint_id="S5",
+            sprint_name="Sprint 5",
+            sprint_number=5,
+            start_date=datetime(2025, 2, 27),
+            end_date=datetime(2025, 3, 12),
+            working_days=10,
+            sprint_goal="Hardening",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+    ]
+    project_state.actuals = [
+        SprintActual(sprint_id="S1", sprint_number=1, planned_effort_hrs=160.0, actual_effort_hrs=140.0, tasks_planned=11, tasks_completed=10, carryover_count=0),
+        SprintActual(sprint_id="S2", sprint_number=2, planned_effort_hrs=160.0, actual_effort_hrs=160.0, tasks_planned=9, tasks_completed=9, carryover_count=0),
+        SprintActual(sprint_id="S3", sprint_number=3, planned_effort_hrs=160.0, actual_effort_hrs=160.0, tasks_planned=11, tasks_completed=11, carryover_count=0),
+        SprintActual(sprint_id="S4", sprint_number=4, planned_effort_hrs=160.0, actual_effort_hrs=140.0, tasks_planned=11, tasks_completed=9, carryover_count=0),
+        SprintActual(sprint_id="S5", sprint_number=5, planned_effort_hrs=160.0, actual_effort_hrs=160.0, tasks_planned=10, tasks_completed=11, carryover_count=0),
+    ]
+
+    metrics = MetricsEngine(project_state).calculate()
+    forecast = SimpleNamespace(
+        completion_percentage=0.75,
+        remaining_effort_hours=100.0,
+        schedule_diagnostics=SimpleNamespace(real_elapsed_days=30.0, calendar_variance_days=0.0),
+        confidence=SimpleNamespace(confidence_score=0.8),
+        scope_growth_percent=0.0,
+    )
+    cp = SimpleNamespace(
+        calendar_shift_hours=0.0,
+        critical_path_growth_percent=0.0,
+        calendar_floored_items=[],
+        items_on_critical_path=[],
+    )
+    pmo = PMOKpiEngine(project_state, metrics, forecast, cp).calculate()
+
+    expected = (10 / 11 + 1.0 + 1.0 + 9 / 11 + 1.0) / 5
+    assert abs(pmo.sprint_adherence_index - expected) < 0.01
+    assert pmo.sprints_due_count == 5
+    assert pmo.sprints_on_time_count == 3
+
+
+def test_forecast_confidence_uses_stability_and_carryover_ratios():
+    """Confidence sub-scores should use std-dev/mean and normalized carryover, not raw variance or raw carryover rate."""
+    project_state = make_sample_project_state()
+    project_state.sprints = [
+        Sprint(
+            sprint_id="S1",
+            sprint_name="Sprint 1",
+            sprint_number=1,
+            start_date=datetime(2025, 1, 1),
+            end_date=datetime(2025, 1, 15),
+            working_days=10,
+            sprint_goal="Init",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+        Sprint(
+            sprint_id="S2",
+            sprint_name="Sprint 2",
+            sprint_number=2,
+            start_date=datetime(2025, 1, 16),
+            end_date=datetime(2025, 1, 29),
+            working_days=10,
+            sprint_goal="Build",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=0,
+        ),
+    ]
+    project_state.work_items = [
+        WorkItem(item_id="WI-001", title="Task 1", work_type=WorkItemType.TASK, assigned_sprint="Sprint 1", original_sprint="Sprint 1", assigned_resource="R1", required_skill="Python", priority=Priority.HIGH, estimated_effort_hrs=40.0, current_estimate_hrs=40.0, actual_effort_hrs=10.0, remaining_effort_hrs=30.0, progress_pct=0.25, status=WorkItemStatus.IN_PROGRESS, is_scope_changed=False, scope_change_reason=None),
+        WorkItem(item_id="WI-002", title="Task 2", work_type=WorkItemType.TASK, assigned_sprint="Sprint 1", original_sprint="Sprint 1", assigned_resource="R1", required_skill="Python", priority=Priority.HIGH, estimated_effort_hrs=40.0, current_estimate_hrs=40.0, actual_effort_hrs=10.0, remaining_effort_hrs=30.0, progress_pct=0.25, status=WorkItemStatus.IN_PROGRESS, is_scope_changed=False, scope_change_reason=None),
+        WorkItem(item_id="WI-003", title="Task 3", work_type=WorkItemType.TASK, assigned_sprint="Sprint 2", original_sprint="Sprint 2", assigned_resource="R1", required_skill="Python", priority=Priority.HIGH, estimated_effort_hrs=40.0, current_estimate_hrs=40.0, actual_effort_hrs=10.0, remaining_effort_hrs=30.0, progress_pct=0.25, status=WorkItemStatus.IN_PROGRESS, is_scope_changed=False, scope_change_reason=None),
+        WorkItem(item_id="WI-004", title="Task 4", work_type=WorkItemType.TASK, assigned_sprint="Sprint 2", original_sprint="Sprint 2", assigned_resource="R1", required_skill="Python", priority=Priority.HIGH, estimated_effort_hrs=40.0, current_estimate_hrs=40.0, actual_effort_hrs=10.0, remaining_effort_hrs=30.0, progress_pct=0.25, status=WorkItemStatus.IN_PROGRESS, is_scope_changed=False, scope_change_reason=None),
+    ]
+    project_state.actuals = [
+        SprintActual(sprint_id="S1", sprint_number=1, planned_effort_hrs=160.0, actual_effort_hrs=140.0, tasks_planned=10, tasks_completed=8, carryover_count=1),
+        SprintActual(sprint_id="S2", sprint_number=2, planned_effort_hrs=160.0, actual_effort_hrs=160.0, tasks_planned=10, tasks_completed=9, carryover_count=0),
+    ]
+    metrics = MetricsEngine(project_state).calculate()
+    dag = DependencyGraphEngine(project_state).build_dag()
+    cp = CriticalPathEngine(project_state, dag).analyze()
+    spill = SpilloverAnalysisEngine(project_state, metrics.average_item_effort).analyze()
+
+    result = ForecastEngine(project_state, metrics, cp, spill).calculate()
+
+    assert result.confidence.confidence_inputs["estimation_variance"] > 0.5
+    assert result.confidence.confidence_inputs["carryover_consistency"] > 0.5
+
+
 def test_forecast_basic():
     """Basic smoke test for deterministic forecast."""
     project_state: ProjectState = make_sample_project_state()
@@ -181,7 +340,10 @@ def test_forecast_exposes_structured_explainability():
     assert result.forecast_assumptions is not None
     assert result.forecast_explanation is not None
     assert result.forecast_drivers[0].impact >= result.forecast_drivers[-1].impact
-    assert any(e.name == "Effective project velocity" for e in result.forecast_evidence)
+    assert not any(e.name == "Effective project velocity" for e in result.forecast_evidence)
+    assert any(e.name == "Historical sprint velocity" for e in result.forecast_evidence)
+    velocity_evidence = next(e for e in result.forecast_evidence if e.name == "Historical sprint velocity")
+    assert velocity_evidence.value < 400
 
 
 def test_no_blockers_leaves_velocity_unchanged():
@@ -220,6 +382,45 @@ def test_large_spillover_reduces_projected_velocity():
 
     assert result.projected_velocity < metrics.actual_avg_velocity
     assert any(driver.name == "Carryover" for driver in result.forecast_drivers)
+
+
+def test_spillover_steering_brief_explains_conditional_risk_when_blockers_saturate_velocity_floor():
+    """Spillover detail should explain the hidden risk when blockers already absorb spillover."""
+    project_state = make_sample_project_state()
+    metrics = MetricsEngine(project_state).calculate()
+    metrics.estimated_blocker_velocity_impact = 0.7
+    project_state.blockers = [
+        Blocker(
+            blocker_id="BLK-006",
+            related_item_id="WI-001",
+            impacted_item_ids=["WI-001"],
+            description="Blocking work",
+            severity=BlockerSeverity.HIGH,
+            status=BlockerStatus.OPEN,
+            owner="Alice",
+            raised_date=datetime(2025, 1, 1),
+            target_resolution_date=datetime(2025, 1, 15),
+            category=BlockerCategory.OTHER,
+        )
+    ]
+    dag = DependencyGraphEngine(project_state).build_dag()
+    cp = CriticalPathEngine(project_state, dag).analyze()
+    spill = SpilloverAnalysis(
+        spillover_probability={},
+        predicted_spillover_by_sprint={1: 217.5},
+        spillover_confidence_intervals={},
+        high_spillover_risk_items=[],
+        historical_carryover_rate=0.0,
+        historical_carryover_std_dev=0.0,
+        sprint_utilization_pct={},
+    )
+
+    result = ForecastEngine(project_state, metrics, cp, spill).calculate()
+    spillover_driver = next(d for d in result.steering_brief.waterfall if d.key == "spillover")
+
+    assert result.schedule_diagnostics.velocity_floor_saturated_by_blockers
+    assert "absorbed" in spillover_driver.detail.lower()
+    assert "conditional" in spillover_driver.detail.lower() or "if" in spillover_driver.detail.lower()
 
 
 def test_scope_growth_increases_delay_driver():

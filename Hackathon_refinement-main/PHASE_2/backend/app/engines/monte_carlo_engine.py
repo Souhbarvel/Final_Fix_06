@@ -245,9 +245,10 @@ class MonteCarloEngine:
         # average for in-progress / not-started sprints when the workbook leaves
         # future sprints empty. Compute an average remaining planned velocity
         # and prefer it if non-zero.
-        base_velocity = float(
-            self.metrics.actual_avg_velocity or self.metrics.planned_total_velocity or 1.0
-        )
+        _vb = getattr(self.metrics, "velocity_baseline", None)
+        base_velocity = float(_vb.trimmed_avg_hrs if _vb else self.metrics.actual_avg_velocity)
+        if not base_velocity:
+            base_velocity = float(self.metrics.planned_total_velocity or 1.0)
         try:
             remaining_sprints = [
                 s for s in self.project_state.sprints
@@ -256,7 +257,7 @@ class MonteCarloEngine:
             if remaining_sprints:
                 per_sprint_caps = [
                     (
-                        (s.planned_velocity_hrs if getattr(s, 'planned_velocity_hrs', 0.0) and s.planned_velocity_hrs > 0 else float(self.metrics.actual_avg_velocity or 0.0))
+                        (s.planned_velocity_hrs if getattr(s, 'planned_velocity_hrs', 0.0) and s.planned_velocity_hrs > 0 else float(base_velocity or 0.0))
                         + s.simulation_capacity_hrs()  # cross_train_backup / swarm_item write capacity here — must be counted or those actions have no forecast effect
                     )
                     for s in remaining_sprints

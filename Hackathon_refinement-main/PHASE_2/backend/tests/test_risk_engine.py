@@ -2043,6 +2043,118 @@ def test_sprint_heatmap_generation(sample_project_state_high_risk):
         assert sprint_risk.spillover_items >= 0
 
 
+@pytest.mark.parametrize(
+    ("carryover_count", "expected_score", "expected_level"),
+    [
+        (0, 0.0, RiskLevel.LOW),
+        (1, 25.0, RiskLevel.MODERATE),
+        (2, 25.0, RiskLevel.MODERATE),
+        (3, 60.0, RiskLevel.HIGH),
+    ],
+)
+def test_completed_sprints_use_historical_carryover_risk(carryover_count, expected_score, expected_level):
+    """Completed sprints should skip forward-looking risk scoring and use carryover history."""
+    start_date = datetime(2025, 1, 1)
+    end_date = datetime(2025, 3, 1)
+    project_info = ProjectInfo(
+        project_name="Completed Sprint Risk",
+        sponsor="Test",
+        business_unit="Engineering",
+        project_manager="PM",
+        customer="Customer",
+        status="Active",
+        start_date=start_date,
+        target_end_date=end_date,
+        sprint_duration_days=14,
+        methodology="Agile Scrum",
+    )
+
+    team = [
+        Resource(
+            resource_id="R1",
+            name="Alice",
+            role="Engineer",
+            primary_skill="Python",
+            secondary_skill="C++",
+            skill_level=SkillLevel.SENIOR,
+            allocation_pct=0.8,
+            availability_pct=1.0,
+        ),
+    ]
+
+    sprints = [
+        Sprint(
+            sprint_id="S1",
+            sprint_name="Sprint 1",
+            sprint_number=1,
+            start_date=start_date,
+            end_date=start_date + timedelta(days=14),
+            working_days=10,
+            sprint_goal="Completed sprint",
+            status=SprintStatus.COMPLETED,
+            planned_velocity_hrs=160.0,
+            carryover_count=carryover_count,
+        ),
+    ]
+
+    work_items = [
+        WorkItem(
+            item_id="WI-001",
+            title="Task 1",
+            work_type=WorkItemType.TASK,
+            assigned_sprint="S1",
+            original_sprint="S1",
+            priority=Priority.MEDIUM,
+            status=WorkItemStatus.COMPLETED,
+            estimated_effort_hrs=20.0,
+            current_estimate_hrs=20.0,
+            remaining_effort_hrs=0.0,
+            assigned_resource="R1",
+            required_skill="Python",
+        ),
+    ]
+
+    project_state = ProjectState(
+        project_id="proj-completed-sprint-risk",
+        project_info=project_info,
+        team=team,
+        sprints=sprints,
+        work_items=work_items,
+        dependencies=[],
+        blockers=[],
+        actuals=[
+            SprintActual(
+                sprint_id="S1",
+                sprint_number=1,
+                planned_effort_hrs=160.0,
+                actual_effort_hrs=160.0,
+                variance_hrs=0.0,
+                tasks_planned=1,
+                tasks_completed=1,
+                completion_rate=1.0,
+                carryover_count=carryover_count,
+            )
+        ],
+    )
+
+    metrics = MetricsEngine(project_state).calculate()
+    dep_engine = DependencyGraphEngine(project_state)
+    dag = dep_engine.build_dag()
+    cp_engine = CriticalPathEngine(project_state, dag)
+    cp_result = cp_engine.analyze()
+    spillover = SpilloverAnalysisEngine(project_state, metrics.average_item_effort).analyze()
+    forecast = ForecastEngine(project_state, metrics, cp_result, spillover).calculate()
+    monte_carlo = MonteCarloEngine(project_state, metrics, cp_result, spillover, simulation_count=1000).calculate()
+    impact_scores = ImpactScoringEngine(project_state, dag).score()
+
+    risk_engine = RiskEngine(project_state, metrics, cp_result, dag, spillover, forecast, monte_carlo, impact_scores)
+    sprint_risks = risk_engine._calculate_sprint_risks()
+
+    assert len(sprint_risks) == 1
+    assert sprint_risks[0].risk_score == pytest.approx(expected_score)
+    assert sprint_risks[0].risk_level == expected_level
+
+
 def test_risk_levels():
     """Test risk level thresholds."""
     # Test each level

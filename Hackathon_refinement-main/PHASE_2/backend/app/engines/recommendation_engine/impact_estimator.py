@@ -203,13 +203,39 @@ class ImpactEstimator:
                     f"for {item_hours:.1f}h remaining work; full reassignment is infeasible.")
             confidence = ConfidenceLevel.HIGH
         else:
-            before = item_hours / max(src.daily_rate_hrs, 0.01)
-            after = item_hours / max(dst.daily_rate_hrs, 0.01)
-            delay_days = before - after
-            note = (f"Source rate — {source.resource_id}: {src.daily_rate_hrs:.1f}h/day ({src.source}); "
+            # Guard: if the source has zero (or near-zero) daily rate due to a
+            # skill mismatch that wasn't caught above (e.g. skill_match=True but
+            # rate is still 0 from sparse history), we cannot compute a meaningful
+            # before/after ratio. Return 0 delay reduction with LOW confidence.
+            if src.daily_rate_hrs <= 0.0:
+                delay_days = 0.0
+                note = (
+                    f"Source rate for {source.resource_id} is 0 h/day — "
+                    f"insufficient history to compute delay comparison. "
+                    f"Reassignment may still be beneficial; manual assessment required."
+                )
+                confidence = ConfidenceLevel.LOW
+            else:
+                before_days = item_hours / src.daily_rate_hrs
+                after_days = item_hours / max(dst.daily_rate_hrs, 0.01)
+                raw_delay_days = before_days - after_days
+                # Hard clamp: delay recovery cannot exceed the project's remaining
+                # window (approximately 107 days for this project) or be worse than
+                # losing an entire sprint (roughly -14 days). Values outside this
+                # range indicate a unit error in the rate calculation and must not
+                # be displayed to users.
+                delay_days = max(-14.0, min(raw_delay_days, 120.0))
+                note = (
+                    f"Source rate — {source.resource_id}: {src.daily_rate_hrs:.1f}h/day ({src.source}); "
                     f"Receiver rate — {receiver.resource_id}: {dst.daily_rate_hrs:.1f}h/day ({dst.source}), "
-                    f"{dst.free_capacity_hrs:.1f}h free in target sprint; effort unchanged.")
-            confidence = ConfidenceLevel.HIGH if src.sample_size and dst.sample_size else ConfidenceLevel.MEDIUM
+                    f"{dst.free_capacity_hrs:.1f}h free in target sprint; effort unchanged."
+                )
+                if abs(raw_delay_days) > 120.0:
+                    note += (
+                        f" [Raw computed value {raw_delay_days:.1f}d was clamped to {delay_days:.1f}d "
+                        f"— rate data may be unreliable; treat as estimate only.]"
+                    )
+                confidence = ConfidenceLevel.HIGH if src.sample_size and dst.sample_size else ConfidenceLevel.MEDIUM
 
         return self._build_estimate_signed(candidate, hours_recovered=0.0, delay_days=delay_days,
             risk_reduction=0.0, confidence=confidence,

@@ -869,6 +869,9 @@ function PMOKpiPanel({ sessionId, onStalledIds }) {
           <p className="text-[9px] text-slate-500 mt-1">
             {pct(kpi.actual_completion_pct)} done · {pct(kpi.planned_completion_pct)} planned
           </p>
+          <p className="text-[9px] text-slate-600 mt-1">
+            by effort hours
+          </p>
           <p className="text-[9px] text-slate-600 mt-1 leading-tight">
             Below 1.0 indicates the team is behind its planned pace as of today.
           </p>

@@ -350,6 +350,7 @@ function DelayDiagnosis({session}){
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-lg font-bold text-white">{Math.round((brief.completion_percentage || 0) * 100)}%</span>
               <span className="text-[9px] uppercase tracking-wide text-slate-500">complete</span>
+              <span className="text-[9px] text-slate-500 mt-0.5">by effort hours</span>
             </div>
           </div>
           <div>

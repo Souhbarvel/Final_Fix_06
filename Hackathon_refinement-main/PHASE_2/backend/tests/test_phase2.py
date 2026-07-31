@@ -331,6 +331,24 @@ class TestMetricsEngine:
         assert metrics.recommendation_input_metrics.recurring_blockers >= 0
         assert metrics.recommendation_input_metrics.critical_dependencies >= 0
 
+    def test_executive_health_score_uses_schedule_signal(self, sample_project_state):
+        """Critical schedule risk should pull the executive health score below the caution threshold."""
+        engine = MetricsEngine(sample_project_state)
+
+        executive_metrics = engine._build_executive_metrics(
+            total_items=100,
+            completed_items=70,
+            blocked_items=0,
+            remaining_effort_hours=734.0,
+            current_sprint_number=2,
+            completed_sprints=1,
+            completion_pct=0.7042,
+            on_time_probability=0.043,
+        )
+
+        health = executive_metrics.overall_health_score
+        assert health < 0.55, f"Health should be <0.55 for a CRITICAL project, got {health:.3f}"
+
     def test_metrics_without_actuals_remain_deterministic(self, sample_project_state):
         """Missing historical actuals should not introduce fabricated values."""
         state = sample_project_state.model_copy(deep=True)

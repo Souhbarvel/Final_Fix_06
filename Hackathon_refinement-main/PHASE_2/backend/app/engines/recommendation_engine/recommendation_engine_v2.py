@@ -332,17 +332,21 @@ class RecommendationEngineV2:
         )
 
         # Defense-in-depth duplicate check.
-        seen_pairs: set = set()
+        # Key: (action_type, frozenset of affected_item_ids only).
+        # We deliberately exclude resource and blocker IDs from the dedup key
+        # because two recs with the same action+item but different resource targets
+        # ARE genuinely different. However, two recs with the same action+item
+        # but different titles or descriptions are duplicates — only the
+        # highest-priority one should appear.
+        seen_action_item_pairs: set = set()
         deduped_final: List[Recommendation] = []
         for rec in selected_recommendations:
-            target_ids = (
-                list(rec.affected_item_ids or [])
-                + list(rec.affected_resource_ids or [])
-                + list(rec.affected_blocker_ids or [])
+            item_key = (
+                rec.action_type.value,
+                tuple(sorted(rec.affected_item_ids or [])),
             )
-            pair = (rec.action_type.value, tuple(sorted(target_ids)))
-            if pair not in seen_pairs:
-                seen_pairs.add(pair)
+            if item_key not in seen_action_item_pairs:
+                seen_action_item_pairs.add(item_key)
                 deduped_final.append(rec)
         selected_recommendations = deduped_final
 
@@ -373,7 +377,42 @@ class RecommendationEngineV2:
         if iteration > 0 and "iter_upstream" in dir():
             self._upstream = iter_upstream  # type: ignore[possibly-undefined]
 
-        self._cached_recommendations = selected_recommendations
+        # Final filter: remove recommendations that provide zero measurable value
+        # AND have LOW or MEDIUM confidence. A zero-impact recommendation with HIGH
+        # confidence is kept because it may be a valid "no-cost" action (e.g. an
+        # escalation that confirms current state). A zero-impact rec with LOW/MEDIUM
+        # confidence is an unvalidated recommendation and should not be shown.
+        #
+        # EXCEPTION: action types that are inherently preventive (ESCALATE_BLOCKER,
+        # FREEZE_SCOPE_REQUEST) may legitimately show zero delay reduction and are
+        # kept regardless of confidence, because their value is risk reduction not
+        # schedule acceleration.
+        PREVENTIVE_ACTIONS = {
+            "ESCALATE_BLOCKER",
+            "ESCALATE_BLOCKER_EARLY",
+            "FREEZE_SCOPE_REQUEST",
+            "CROSS_TRAIN_BACKUP",
+        }
+
+        def _is_meaningful(rec: Recommendation) -> bool:
+            action_keys = {rec.action_type.name.upper(), rec.action_type.value.upper()}
+            if action_keys & PREVENTIVE_ACTIONS:
+                return True  # always show preventive actions
+            has_hours = rec.estimated_hours_recovered > 0.0
+            has_delay = rec.estimated_delay_reduction_days > 0.0
+            has_risk = rec.estimated_risk_reduction > 0.0
+            has_impact = has_hours or has_delay or has_risk
+            if has_impact:
+                return True
+            # Zero impact is acceptable only with HIGH confidence
+            return rec.confidence.value == "HIGH"
+
+        meaningful = [r for r in selected_recommendations if _is_meaningful(r)]
+
+        # If filtering removed everything (edge case), fall back to the unfiltered list
+        # so the UI always has something to show.
+        final_list = meaningful if meaningful else selected_recommendations
+        self._cached_recommendations = final_list
         return list(self._cached_recommendations)
 
     # ------------------------------------------------------------------ #
@@ -571,12 +610,16 @@ class RecommendationEngineV2:
         return self._upstream
 
     def _deduplicate(self, recommendations: List[Recommendation]) -> List[Recommendation]:
-        seen = set()
+        seen_action_item_pairs: set = set()
         deduped: List[Recommendation] = []
         for rec in recommendations:
-            if rec.recommendation_id in seen:
+            item_key = (
+                rec.action_type.value,
+                tuple(sorted(rec.affected_item_ids or [])),
+            )
+            if item_key in seen_action_item_pairs:
                 continue
-            seen.add(rec.recommendation_id)
+            seen_action_item_pairs.add(item_key)
             deduped.append(rec)
         return deduped
 

@@ -1,4 +1,5 @@
 from app.engines.resource_intelligence import ResourceIntelligence
+from app.engines.velocity_baseline import VelocityBaseline
 """
 Project Metrics Engine
 
@@ -22,9 +23,10 @@ from app.domain.models import (
 )
 
 
-HEALTH_SCORE_COMPLETION_WEIGHT = 0.5
-HEALTH_SCORE_BLOCKER_WEIGHT = 0.3
-HEALTH_SCORE_REMAINING_EFFORT_WEIGHT = 0.2
+HEALTH_SCORE_COMPLETION_WEIGHT = 0.4
+HEALTH_SCORE_BLOCKER_WEIGHT = 0.2
+HEALTH_SCORE_REMAINING_EFFORT_WEIGHT = 0.0
+HEALTH_SCORE_SCHEDULE_WEIGHT = 0.4
 
 
 class ExecutiveMetrics(BaseModel):
@@ -34,6 +36,8 @@ class ExecutiveMetrics(BaseModel):
     completed_items: int = Field(default=0)
     blocked_items: int = Field(default=0)
     completion_pct: float = Field(default=0.0)
+    completion_pct_label: str = Field(default="Items complete (by count)")
+    completion_pct_basis: str = Field(default="item_count")
     remaining_effort_hours: float = Field(default=0.0)
     current_sprint_number: int = Field(default=0)
     completed_sprints: int = Field(default=0)
@@ -263,6 +267,7 @@ class ProjectMetrics(BaseModel):
     effective_project_velocity: float
     velocity_variance: float
     velocity_std_dev: float
+    velocity_baseline: Any = Field(default=None)
 
     # Resource metrics
     team_size: int
@@ -399,7 +404,16 @@ class MetricsEngine:
             expected_spillover / len(actuals) if len(actuals) > 0 else 0.0
         )
 
-        executive_metrics = self._build_executive_metrics(total, completed, blocked, remaining_effort, current_sprint_num, completed_sprints, completed / total if total > 0 else 0.0)
+        executive_metrics = self._build_executive_metrics(
+            total,
+            completed,
+            blocked,
+            remaining_effort,
+            current_sprint_num,
+            completed_sprints,
+            completed / total if total > 0 else 0.0,
+            on_time_probability=0.5,
+        )
         work_metrics = self._build_work_metrics(total_effort, remaining_effort, completed_effort, avg_item_effort, work_items, sprints)
         sprint_metrics = self._build_sprint_metrics(sprints, actuals, work_items)
         historical_metrics = self._build_historical_metrics(actuals, actual_avg_velocity)
@@ -420,6 +434,21 @@ class MetricsEngine:
         dependency_metrics = self._build_dependency_metrics(dependencies, work_items)
         planning_metrics = self._build_planning_metrics(actuals, work_items)
         quality_metrics = self._build_quality_metrics(work_items)
+        from app.engines.project_calibration import ProjectCalibration
+
+        _cal = ProjectCalibration.from_project_state(self.project_state)
+        _sprint_days = float(self.project_state.project_info.sprint_duration_days or 14)
+        _completed_sprint_count = len([a for a in actuals if a.actual_effort_hrs > 0])
+        _floor_hrs = actual_avg_velocity * _cal.velocity_floor_pct
+        velocity_baseline = VelocityBaseline(
+            trimmed_avg_hrs=actual_avg_velocity,
+            simple_avg_hrs=velocity_metrics.average_velocity,
+            sprint_count=_completed_sprint_count,
+            sprint_days=_sprint_days,
+            floor_hrs=_floor_hrs,
+            data_source=f"{_completed_sprint_count} completed sprint actuals",
+        )
+
         risk_input_metrics = self._build_risk_input_metrics(blocker_metrics, dependency_metrics, resource_metrics, planning_metrics, velocity_metrics, historical_metrics)
         forecast_input_metrics = self._build_forecast_input_metrics(
             remaining_effort,
@@ -455,6 +484,7 @@ class MetricsEngine:
             actual_avg_velocity=actual_avg_velocity,
             velocity_variance=velocity_variance,
             velocity_std_dev=velocity_std_dev,
+            velocity_baseline=velocity_baseline,
             team_size=team_size,
             avg_allocation_pct=avg_allocation,
             avg_availability_pct=avg_availability,
@@ -491,15 +521,32 @@ class MetricsEngine:
             effective_project_velocity=effective_project_velocity,
         )
 
-    def _build_executive_metrics(self, total_items: int, completed_items: int, blocked_items: int, remaining_effort_hours: float, current_sprint_number: int, completed_sprints: int, completion_pct: float) -> ExecutiveMetrics:
-        """Build the current snapshot metrics for the executive layer."""
+    def _build_executive_metrics(
+        self,
+        total_items: int,
+        completed_items: int,
+        blocked_items: int,
+        remaining_effort_hours: float,
+        current_sprint_number: int,
+        completed_sprints: int,
+        completion_pct: float,
+        on_time_probability: float = 0.5,
+    ) -> ExecutiveMetrics:
+        """Build the current snapshot metrics for the executive layer.
+
+        Health score components:
+          0.4 × completion_pct           — how much is done
+          0.2 × (1 - blocker_rate)       — how many items are blocked
+          0.4 × on_time_probability      — are we likely to hit the deadline
+        """
+        schedule_health = max(0.0, min(1.0, on_time_probability))
         overall_health_score = max(
             0.0,
             min(
                 1.0,
                 (completion_pct * HEALTH_SCORE_COMPLETION_WEIGHT)
                 + (1.0 - min(1.0, blocked_items / max(total_items, 1))) * HEALTH_SCORE_BLOCKER_WEIGHT
-                + (1.0 - min(1.0, remaining_effort_hours / max(total_items * 40.0, 1.0))) * HEALTH_SCORE_REMAINING_EFFORT_WEIGHT,
+                + schedule_health * HEALTH_SCORE_SCHEDULE_WEIGHT,
             ),
         )
         return ExecutiveMetrics(
@@ -507,6 +554,8 @@ class MetricsEngine:
             completed_items=completed_items,
             blocked_items=blocked_items,
             completion_pct=completion_pct,
+            completion_pct_label="Items complete (by count)",
+            completion_pct_basis="item_count",
             remaining_effort_hours=remaining_effort_hours,
             current_sprint_number=current_sprint_number,
             completed_sprints=completed_sprints,

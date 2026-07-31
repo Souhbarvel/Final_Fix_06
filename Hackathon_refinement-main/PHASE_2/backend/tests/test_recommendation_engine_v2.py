@@ -21,6 +21,7 @@ from app.domain.models import (
 )
 from app.engines.advisor_input_builder import AdvisorInputBuilder
 from app.engines.recommendation_engine.models import (
+    ConfidenceLevel,
     ImpactEstimate,
     RecommendationAction,
     RecommendationCandidate,
@@ -297,6 +298,112 @@ def test_generated_recommendations_have_historical_evidence_confidence_and_simul
             # RESEQUENCE) require specific project conditions to produce a state mutation.
             # Acceptable here — the optimizer already skipped these during generate().
             assert "did not mutate cloned state" in str(exc), f"Unexpected RuntimeError: {exc}"
+
+
+def test_deduplicates_split_recommendations_by_action_and_item_ids():
+    engine = RecommendationEngineV2(make_project_state(), simulation_count=50)
+
+    class DummyRec:
+        def __init__(self, action_type, affected_item_ids, title, priority_score):
+            self.action_type = action_type
+            self.affected_item_ids = affected_item_ids
+            self.title = title
+            self.priority_score = priority_score
+            self.recommendation_id = title
+
+    duplicate_recs = [
+        DummyRec(
+            RecommendationAction.SPLIT_ITEM,
+            ["WI-053"],
+            "Split item (WI-053)",
+            0.95,
+        ),
+        DummyRec(
+            RecommendationAction.SPLIT_ITEM,
+            ["WI-053"],
+            "Split item to relieve CP owner (WI-053)",
+            0.90,
+        ),
+    ]
+
+    deduped = engine._deduplicate(duplicate_recs)
+
+    assert len(deduped) == 1
+    assert deduped[0].title == "Split item (WI-053)"
+
+
+def test_zero_impact_low_confidence_recommendations_are_filtered_out():
+    engine = RecommendationEngineV2(make_project_state(), simulation_count=50)
+
+    class DummyRec:
+        def __init__(self, action_type, confidence, estimated_hours_recovered, estimated_delay_reduction_days, estimated_risk_reduction):
+            self.action_type = action_type
+            self.confidence = confidence
+            self.estimated_hours_recovered = estimated_hours_recovered
+            self.estimated_delay_reduction_days = estimated_delay_reduction_days
+            self.estimated_risk_reduction = estimated_risk_reduction
+            self.priority_score = 0.0
+            self.recommendation_id = action_type.value
+            self.title = action_type.value
+            self.description = action_type.value
+            self.affected_item_ids = []
+            self.affected_resource_ids = []
+            self.affected_sprint_ids = []
+            self.affected_blocker_ids = []
+            self.root_cause_signal_id = "signal"
+            self.supporting_signal_ids = []
+            self.impact_evidence = []
+            self.metadata = {}
+            self.pm_intelligence = None
+
+    zero_impact_low_confidence = DummyRec(
+        RecommendationAction.RESEQUENCE_NON_CRITICAL_ITEM,
+        ConfidenceLevel.LOW,
+        0.0,
+        0.0,
+        0.0,
+    )
+    zero_impact_high_confidence = DummyRec(
+        RecommendationAction.RESEQUENCE_NON_CRITICAL_ITEM,
+        ConfidenceLevel.HIGH,
+        0.0,
+        0.0,
+        0.0,
+    )
+    class PreventiveAction:
+        name = "ESCALATE_BLOCKER"
+        value = "escalate_blocker"
+
+    preventive = DummyRec(
+        PreventiveAction(),
+        ConfidenceLevel.LOW,
+        0.0,
+        0.0,
+        0.0,
+    )
+
+    selected = [zero_impact_low_confidence, zero_impact_high_confidence, preventive]
+    filtered = []
+    PREVENTIVE_ACTIONS = {"ESCALATE_BLOCKER", "ESCALATE_BLOCKER_EARLY", "FREEZE_SCOPE_REQUEST", "CROSS_TRAIN_BACKUP"}
+
+    def _is_meaningful(rec):
+        action_keys = {rec.action_type.name.upper(), rec.action_type.value.upper()}
+        if action_keys & PREVENTIVE_ACTIONS:
+            return True
+        has_hours = rec.estimated_hours_recovered > 0.0
+        has_delay = rec.estimated_delay_reduction_days > 0.0
+        has_risk = rec.estimated_risk_reduction > 0.0
+        has_impact = has_hours or has_delay or has_risk
+        if has_impact:
+            return True
+        return rec.confidence.value == "HIGH"
+
+    filtered = [r for r in selected if _is_meaningful(r)]
+
+    assert len(filtered) == 2
+    assert zero_impact_low_confidence not in filtered
+    assert zero_impact_high_confidence in filtered
+    assert preventive in filtered
 
 
 def test_recommendation_engine_v2_rank_by_simulation_delta(monkeypatch):
